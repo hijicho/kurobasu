@@ -3,8 +3,10 @@
 // 専門科目, 第二外国語, etc.) can be imported as long as its export uses the
 // shared column layout below.
 //
-// Two exports share the same column layout (年度,学期,曜日,時限,科目名,
-// 担当教員,授業コード,講義室, plus an optional 実施キャンパス column):
+// Two exports share the same column layout (曜日,時限,授業コード,科目名称,
+// 代表教員,講義室, plus optional 学期/実施キャンパス/備考 columns; the
+// older labels 科目名/担当教員 are accepted as aliases). The labels match
+// the admin timetable editor's table headers:
 //   - the regular weekly timetable, where most rows carry a 曜日/時限 but a
 //     trailing "時間割外" section lists courses with no fixed weekly slot
 //     (on-demand, correspondence, etc.)
@@ -66,25 +68,31 @@ func TermLabel(term string) string {
 }
 
 type columnIndex struct {
-	term, day, period, courseName, instructor, courseCode, campus, classroom int
+	term, day, period, courseName, instructor, courseCode, campus, classroom, note int
 }
 
 // buildColumnIndex maps the CSV header to column positions by name, so the
 // parser tolerates column reordering as long as the header labels match.
 func buildColumnIndex(header []string) (columnIndex, error) {
-	idx := columnIndex{term: -1, day: -1, period: -1, courseName: -1, instructor: -1, courseCode: -1, campus: -1, classroom: -1}
+	idx := columnIndex{term: -1, day: -1, period: -1, courseName: -1, instructor: -1, courseCode: -1, campus: -1, classroom: -1, note: -1}
+	// Canonical labels (matching the admin editor) come first; legacy
+	// labels are accepted as aliases.
 	targets := map[string]*int{
-		"学期":     &idx.term,
-		"曜日":     &idx.day,
-		"時限":     &idx.period,
-		"科目名":    &idx.courseName,
-		"担当教員":   &idx.instructor,
-		"授業コード":  &idx.courseCode,
+		"学期":      &idx.term,
+		"曜日":      &idx.day,
+		"時限":      &idx.period,
+		"科目名称":    &idx.courseName,
+		"科目名":     &idx.courseName,
+		"代表教員":    &idx.instructor,
+		"担当教員":    &idx.instructor,
+		"授業コード":   &idx.courseCode,
 		"実施キャンパス": &idx.campus,
-		"講義室":    &idx.classroom,
+		"講義室":     &idx.classroom,
+		"備考":      &idx.note,
 	}
 	for i, col := range header {
-		if p, ok := targets[strings.TrimSpace(col)]; ok {
+		col = strings.TrimPrefix(strings.TrimSpace(col), "\uFEFF")
+		if p, ok := targets[col]; ok && *p < 0 {
 			*p = i
 		}
 	}
@@ -95,8 +103,8 @@ func buildColumnIndex(header []string) (columnIndex, error) {
 	}{
 		{"曜日", idx.day},
 		{"時限", idx.period},
-		{"科目名", idx.courseName},
-		{"担当教員", idx.instructor},
+		{"科目名称", idx.courseName},
+		{"代表教員", idx.instructor},
 		{"授業コード", idx.courseCode},
 		{"講義室", idx.classroom},
 	}
@@ -160,6 +168,7 @@ func Parse(r io.Reader, term string) ([]ParsedRow, error) {
 			Instructor: field(rec, idx.instructor),
 			Campus:     field(rec, idx.campus),
 			Classroom:  field(rec, idx.classroom),
+			Note:       field(rec, idx.note),
 		})
 	}
 

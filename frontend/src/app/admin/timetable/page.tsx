@@ -384,7 +384,7 @@ export default function TimetablePage() {
           <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-4">
             <p className="text-sm font-semibold text-slate-800">時間割CSVで丸ごと置き換え</p>
             <p className="mt-1 text-sm text-slate-500">
-              対応範囲：{selectedCategoryLabel}の時間割CSV（年度,学期,曜日,時限,科目名,担当教員,授業コード,講義室の列を想定。UTF-8/Shift-JIS両対応）
+              対応範囲：{selectedCategoryLabel}の時間割CSV（列：曜日,時限,授業コード,科目名称,代表教員,講義室／任意：学期,実施キャンパス,備考。旧列名「科目名」「担当教員」も可。UTF-8/Shift-JIS両対応）
             </p>
             <input ref={fileInputRef} type="file" accept="text/csv,.csv" className="hidden" onChange={handleFileChange} />
             <div className="mt-3 flex flex-wrap items-center gap-3">

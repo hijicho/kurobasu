@@ -125,3 +125,19 @@ func TestMergeIntensiveRowsDropsDuplicateCode(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCanonicalHeadersWithNote(t *testing.T) {
+	csv := "曜日,時限,授業コード,科目名称,代表教員,実施キャンパス,講義室,備考\n" +
+		"月,2限,1GAC002301,数学への招待,山口 智,森之宮キャンパス,403大教室,隔週\n"
+	rows, err := Parse(strings.NewReader(csv), "fall")
+	if err != nil {
+		t.Fatalf("Parse returned error: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("expected 1 row, got %d: %+v", len(rows), rows)
+	}
+	r := rows[0]
+	if r.CourseName != "数学への招待" || r.Instructor != "山口 智" || r.Campus != "森之宮キャンパス" || r.Note != "隔週" {
+		t.Fatalf("unexpected row contents: %+v", r)
+	}
+}
