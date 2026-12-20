@@ -41,6 +41,7 @@ func RunMigrations() error {
 		&models.AdImage{},
 		&models.SiteSettings{},
 		&models.OfferingRating{},
+		&models.OfferingTagVote{},
 	)
 	if err != nil {
 		return err
@@ -232,6 +233,43 @@ func RunMigrations() error {
 
 	if err := ensureOfferingRatingUniqueIndexes(); err != nil {
 		return err
+	}
+
+	// OfferingTagVote -> Offering / User relationships, same as OfferingRating.
+	// Anonymous tag votes keep user_id NULL.
+	if err := addConstraintIfNotExists(
+		"offering_tag_votes",
+		"fk_offering_tag_votes_offering",
+		`ALTER TABLE offering_tag_votes
+		 ADD CONSTRAINT fk_offering_tag_votes_offering
+		 FOREIGN KEY (offering_id) REFERENCES offerings(offering_id) ON DELETE CASCADE`,
+	); err != nil {
+		return err
+	}
+	if err := addConstraintIfNotExists(
+		"offering_tag_votes",
+		"fk_offering_tag_votes_user",
+		`ALTER TABLE offering_tag_votes
+		 ADD CONSTRAINT fk_offering_tag_votes_user
+		 FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE`,
+	); err != nil {
+		return err
+	}
+	// One vote per person per tag per offering, enforced at the DB level
+	// (see OfferingTagVoteRepository.ReplaceMyTags).
+	if err := config.DB.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_offering_tag_votes_user_unique
+		ON offering_tag_votes (offering_id, user_id, tag_key)
+		WHERE user_id IS NOT NULL
+	`).Error; err != nil {
+		return fmt.Errorf("failed creating offering_tag_votes user unique index: %w", err)
+	}
+	if err := config.DB.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS idx_offering_tag_votes_voter_unique
+		ON offering_tag_votes (offering_id, voter_key, tag_key)
+		WHERE voter_key <> ''
+	`).Error; err != nil {
+		return fmt.Errorf("failed creating offering_tag_votes voter_key unique index: %w", err)
 	}
 
 	if err := dropRatingImportTables(); err != nil {

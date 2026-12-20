@@ -6,6 +6,8 @@ import { Breadcrumb } from '@/components/Breadcrumb';
 import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { ReviewSections } from '@/components/course-detail/ReviewSections';
+import { OfferingTagForm } from '@/components/course-detail/OfferingTagForm';
+import { OfferingTagResults } from '@/components/course-detail/OfferingTagResults';
 import { OfferingRatingStars } from '@/components/OfferingRatingStars';
 import { RatingRenewalNotice } from '@/components/RatingRenewalNotice';
 import {
@@ -19,7 +21,16 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { createOfferingRating, deleteOfferingRating, getApiErrorMessage, getOffering, type Offering } from '@/lib/api';
+import {
+  createOfferingRating,
+  deleteOfferingRating,
+  getApiErrorMessage,
+  getOffering,
+  getOfferingTags,
+  updateOfferingTags,
+  type Offering,
+  type OfferingTagsResponse,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
 interface ApiCourseDetailPageProps {
@@ -64,7 +75,7 @@ export function ApiCourseDetailPage({
   topHref = '/',
   onNavigateToList,
 }: ApiCourseDetailPageProps) {
-  const { getIdToken } = useAuth();
+  const { getIdToken, isAuthenticated } = useAuth();
   const [offering, setOffering] = useState<Offering | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +83,59 @@ export function ApiCourseDetailPage({
   const [hasOwnRating, setHasOwnRating] = useState(false);
   const [savingRating, setSavingRating] = useState(false);
   const [ratingMessage, setRatingMessage] = useState<string | null>(null);
+  const [tagsData, setTagsData] = useState<OfferingTagsResponse | null>(null);
+  const [tagsLoading, setTagsLoading] = useState(true);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+  const [savingTags, setSavingTags] = useState(false);
+  const [tagMessage, setTagMessage] = useState<string | null>(null);
+
+  // タグの件数と自分のタグを取得する。ログイン状態で「自分のタグ」の
+  // 見分け方（user_id / 匿名ID）が変わるので、ログイン状態が変わったら取り直す
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTags() {
+      try {
+        setTagsLoading(true);
+        const idToken = await getIdToken();
+        const response = await getOfferingTags(offeringId, idToken);
+        if (!cancelled) {
+          setTagsData(response);
+          setTagsError(null);
+        }
+      } catch (err) {
+        console.error('Failed to fetch tags:', err);
+        if (!cancelled) {
+          setTagsError('タグを取得できませんでした。');
+        }
+      } finally {
+        if (!cancelled) {
+          setTagsLoading(false);
+        }
+      }
+    }
+
+    loadTags();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offeringId, isAuthenticated]);
+
+  const handleSaveTags = async (tagKeys: string[]) => {
+    setSavingTags(true);
+    setTagMessage(null);
+    try {
+      const idToken = await getIdToken();
+      const response = await updateOfferingTags(offeringId, tagKeys, idToken);
+      setTagsData(response);
+      setTagMessage(tagKeys.length > 0 ? 'タグを保存しました。' : 'あなたのタグを外しました。');
+    } catch (err) {
+      setTagMessage(getApiErrorMessage(err, 'タグの保存に失敗しました。'));
+    } finally {
+      setSavingTags(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -287,6 +351,8 @@ export function ApiCourseDetailPage({
               </div>
             </div>
 
+            <OfferingTagResults tags={tagsData?.tags ?? []} loading={tagsLoading} error={tagsError} />
+
             <div className="mb-6">
               <ReviewSections
                 pros={[]}
@@ -294,6 +360,7 @@ export function ApiCourseDetailPage({
                 others={[]}
                 offeringId={offering.offering_id}
                 ratingSection={
+                  <>
                   <div className="rounded-2xl border border-gray-200 bg-white p-4 md:p-6">
                     <p className="text-xs font-semibold text-[#2B4DCA]">去年この授業を受けた人へ</p>
                     <p className="mb-2 text-sm font-medium text-gray-700">あなたのおすすめ度</p>
@@ -375,6 +442,16 @@ export function ApiCourseDetailPage({
                       {ratingMessage ? <p className="text-sm text-gray-600">{ratingMessage}</p> : null}
                     </div>
                   </div>
+                  {tagsData && (
+                    <OfferingTagForm
+                      tags={tagsData.tags}
+                      yourTags={tagsData.your_tags}
+                      saving={savingTags}
+                      message={tagMessage}
+                      onSave={handleSaveTags}
+                    />
+                  )}
+                  </>
                 }
               />
             </div>

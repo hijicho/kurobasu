@@ -41,6 +41,11 @@ func SetupRoutes() http.Handler {
 	// DELETE /api/v1/offerings/{id}/ratings
 	// 効果：呼び出し元自身の評価だけを削除
 	mux.HandleFunc("/api/v1/offerings/{id}/ratings", middleware.OptionalAuth(offeringRatingHandler()))
+	// GET /api/v1/offerings/{id}/tags
+	// 効果：タグごとの件数（定義順）と、呼び出し元自身が付けたタグを取得
+	// PUT /api/v1/offerings/{id}/tags
+	// 効果：呼び出し元自身のタグを置き換える。未ログインでも投稿でき、1人1タグ1票
+	mux.HandleFunc("/api/v1/offerings/{id}/tags", middleware.OptionalAuth(handlers.OfferingTags))
 	// GET /api/v1/offerings/{id}/reviews
 	// 効果：特定の開講に尊するして国を一覧取得
 	mux.HandleFunc("/api/v1/offerings/{id}/reviews", methodHandler(http.MethodGet, handlers.ListReviews))
