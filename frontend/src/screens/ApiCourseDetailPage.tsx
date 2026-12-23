@@ -6,7 +6,8 @@ import { Breadcrumb } from '@/components/Breadcrumb';
 import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { ReviewSections } from '@/components/course-detail/ReviewSections';
-import type { ReviewCategory } from '@/components/course-detail/ReviewForm';
+import type { ReviewSubmission } from '@/components/course-detail/ReviewForm';
+import { OfferingTagResults } from '@/components/course-detail/OfferingTagResults';
 import { OfferingRatingStars } from '@/components/OfferingRatingStars';
 import { RatingRenewalNotice } from '@/components/RatingRenewalNotice';
 import {
@@ -20,7 +21,15 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { createReview, deleteOfferingRating, getApiErrorMessage, getOffering, type Offering } from '@/lib/api';
+import {
+  createReview,
+  deleteOfferingRating,
+  getApiErrorMessage,
+  getOffering,
+  getOfferingTags,
+  type Offering,
+  type OfferingTagsResponse,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
 interface ApiCourseDetailPageProps {
@@ -65,7 +74,7 @@ export function ApiCourseDetailPage({
   topHref = '/',
   onNavigateToList,
 }: ApiCourseDetailPageProps) {
-  const { getIdToken } = useAuth();
+  const { getIdToken, isAuthenticated } = useAuth();
   const [offering, setOffering] = useState<Offering | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +82,42 @@ export function ApiCourseDetailPage({
   const [hasOwnRating, setHasOwnRating] = useState(false);
   const [savingRating, setSavingRating] = useState(false);
   const [ratingMessage, setRatingMessage] = useState<string | null>(null);
+  const [tagsData, setTagsData] = useState<OfferingTagsResponse | null>(null);
+  const [tagsLoading, setTagsLoading] = useState(true);
+  const [tagsError, setTagsError] = useState<string | null>(null);
+
+  // タグの件数と自分のタグを取得する。ログイン状態で「自分のタグ」の
+  // 見分け方（user_id / 匿名ID）が変わるので、ログイン状態が変わったら取り直す
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadTags() {
+      try {
+        setTagsLoading(true);
+        const idToken = await getIdToken();
+        const response = await getOfferingTags(offeringId, idToken);
+        if (!cancelled) {
+          setTagsData(response);
+          setTagsError(null);
+        }
+      } catch (err) {
+        console.error('Failed to fetch tags:', err);
+        if (!cancelled) {
+          setTagsError('タグを取得できませんでした。');
+        }
+      } finally {
+        if (!cancelled) {
+          setTagsLoading(false);
+        }
+      }
+    }
+
+    loadTags();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offeringId, isAuthenticated]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,7 +184,7 @@ export function ApiCourseDetailPage({
     setRatingMessage(null);
   };
 
-  const handleSubmitReview = async (review: { type: ReviewCategory; comment: string }) => {
+  const handleSubmitReview = async (submission: ReviewSubmission) => {
     if (!offering || selectedScore === null) {
       throw new Error('rating is required');
     }
@@ -147,7 +192,10 @@ export function ApiCourseDetailPage({
     setRatingMessage(null);
     try {
       const idToken = await getIdToken();
-      const { rating } = await createReview(idToken, offering.offering_id, { ...review, score: selectedScore });
+      const { rating } = await createReview(idToken, offering.offering_id, {
+        ...submission,
+        score: selectedScore,
+      });
       setOffering({
         ...offering,
         rating_average: rating.rating_average,
@@ -155,6 +203,14 @@ export function ApiCourseDetailPage({
         rating_rank: rating.rating_rank,
       });
       setHasOwnRating(true);
+
+      // 投稿は済んでいるので、タグの再取得に失敗しても投稿エラーにはしない
+      try {
+        setTagsData(await getOfferingTags(offering.offering_id, idToken));
+        setTagsError(null);
+      } catch (err) {
+        console.error('Failed to refresh tags:', err);
+      }
     } finally {
       setSavingRating(false);
     }
@@ -287,6 +343,8 @@ export function ApiCourseDetailPage({
               </div>
             </div>
 
+            <OfferingTagResults tags={tagsData?.tags ?? []} loading={tagsLoading} error={tagsError} />
+
             <div className="mb-6">
               <ReviewSections
                 pros={[]}
@@ -295,10 +353,11 @@ export function ApiCourseDetailPage({
                 offeringId={offering.offering_id}
                 onSubmitReview={handleSubmitReview}
                 hasScore={selectedScore !== null}
+                tagsData={tagsData}
                 ratingSection={
                   <div>
                     <p className="text-xs font-semibold text-[#2B4DCA]">去年この授業を受けた人へ</p>
-                    <p className="mb-2 text-sm font-medium text-gray-700">あなたのおすすめ度</p>
+                    <p className="mb-2 text-sm font-medium text-gray-700">あなたのおすすめ度（必須）</p>
                     <OfferingRatingStars
                       rating={offering.rating_average}
                       count={offering.rating_count}
@@ -325,7 +384,7 @@ export function ApiCourseDetailPage({
                             <AlertDialogHeader>
                               <AlertDialogTitle className="text-black">評価を取り消しますか？</AlertDialogTitle>
                               <AlertDialogDescription className="text-gray-600">
-                                あなたが投稿したこの授業へのおすすめ度を取り消します。みんなのおすすめ度からも反映されなくなります。投稿した口コミは取り消されません。
+                                あなたが投稿したこの授業へのおすすめ度を取り消します。みんなのおすすめ度からも反映されなくなります。投稿した口コミとタグは取り消されません。
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>

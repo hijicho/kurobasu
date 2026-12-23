@@ -201,13 +201,21 @@ type TimetableItemResponse struct {
 
 // Request DTOs ================================
 
-// CreateReviewRequest は口コミ1件分の投稿リクエストです。
-// 口コミとおすすめ度（Score: 1〜5）は両方必須で、まとめて保存されます。
+// ReviewInput は口コミ1項目分の入力です。
+type ReviewInput struct {
+	Type    string `json:"type"`
+	Comment string `json:"comment"`
+}
+
+// CreateReviewRequest は授業ページからの投稿1回分のリクエストです。
+// おすすめ度（Score: 1〜5）と口コミ（Reviews: 1項目以上）は両方必須です。
+// TagKeys は任意で、送られた場合は自分のタグをまるごと置き換えます
+// （空配列なら全部外す。省略なら変更しない）。
 type CreateReviewRequest struct {
-	OfferingID int64  `json:"offering_id"`
-	Type       string `json:"type"`
-	Comment    string `json:"comment"`
-	Score      int16  `json:"score"`
+	OfferingID int64         `json:"offering_id"`
+	Score      int16         `json:"score"`
+	Reviews    []ReviewInput `json:"reviews"`
+	TagKeys    *[]string     `json:"tag_keys,omitempty"`
 }
 
 type OfferingRatingResponse struct {
@@ -218,6 +226,22 @@ type OfferingRatingResponse struct {
 	// YourRating: この投稿/削除の後で、投稿者自身が持つ評価スコア。
 	// 投稿後はそのスコア、削除後はnil。
 	YourRating *int16 `json:"your_rating,omitempty"`
+}
+
+// OfferingTagCount is one tag and how many people attached it to an offering.
+type OfferingTagCount struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// OfferingTagsResponse (GET /api/v1/offerings/{id}/tags)
+// Tags: 定義済みの全タグ。定義順（0件も含む）。件数順の並べ替えは表示側で行う。
+// YourTags: 呼び出し元自身が付けているタグの key。
+type OfferingTagsResponse struct {
+	OfferingID int64              `json:"offering_id"`
+	Tags       []OfferingTagCount `json:"tags"`
+	YourTags   []string           `json:"your_tags"`
 }
 
 // BootstrapUserRequest

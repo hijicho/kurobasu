@@ -209,20 +209,38 @@ func (r *ReviewRepository) BulkInsertReviews(reviews []*models.UserReview) error
 	return config.DB.Create(&reviews).Error
 }
 
-// CreateReviewWithRating saves one review and the same person's rating in a
-// single transaction, so neither can be stored without the other. voterKey
-// identifies anonymous submitters (see OfferingRatingRepository.SaveRating).
-func (r *ReviewRepository) CreateReviewWithRating(review *models.UserReview, voterKey string, score int16) (OfferingRatingSummary, error) {
+// Submission is everything one person posts from the course page at once.
+type Submission struct {
+	OfferingID int64
+	UserID     *int64
+	// VoterKey identifies anonymous submitters (see
+	// OfferingRatingRepository.SaveRating).
+	VoterKey string
+	Score    int16
+	Reviews  []*models.UserReview
+	// TagKeys replaces the submitter's tags; nil leaves them untouched.
+	TagKeys *[]string
+}
+
+// CreateSubmission saves the rating, reviews and tags in a single transaction,
+// so none of them can be stored without the others.
+func (r *ReviewRepository) CreateSubmission(sub Submission) (OfferingRatingSummary, error) {
 	var summary OfferingRatingSummary
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		// Also verifies that the offering exists, before the review insert
+		// Also verifies that the offering exists, before the inserts below
 		// could hit the FK constraint.
 		var err error
-		summary, err = saveRatingTx(tx, review.OfferingID, review.UserID, voterKey, score)
+		summary, err = saveRatingTx(tx, sub.OfferingID, sub.UserID, sub.VoterKey, sub.Score)
 		if err != nil {
 			return err
 		}
-		return tx.Create(review).Error
+		if err := tx.Create(&sub.Reviews).Error; err != nil {
+			return err
+		}
+		if sub.TagKeys != nil {
+			return replaceMyTagsTx(tx, sub.OfferingID, sub.UserID, sub.VoterKey, *sub.TagKeys)
+		}
+		return nil
 	})
 	return summary, err
 }

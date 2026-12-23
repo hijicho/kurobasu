@@ -236,6 +236,29 @@ export async function deleteOfferingRating(
   });
 }
 
+export interface OfferingTagCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface OfferingTagsResponse {
+  offering_id: number;
+  // 定義済みの全タグ。定義順（0件も含む）。件数順の並べ替えは表示側で行う
+  tags: OfferingTagCount[];
+  // 自分が付けているタグの key
+  your_tags: string[];
+}
+
+export async function getOfferingTags(
+  offeringId: number,
+  idToken?: string | null
+): Promise<OfferingTagsResponse> {
+  return fetchApi<OfferingTagsResponse>(`/offerings/${offeringId}/tags`, {
+    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
+  });
+}
+
 export type ReviewType = 'pros' | 'cons' | 'others' | 'criteria' | 'test_bring_in';
 
 export interface ReviewsResponse {
@@ -251,27 +274,31 @@ export async function getReviews(offeringId: number): Promise<ReviewsResponse> {
   return fetchApi<ReviewsResponse>(`/offerings/${offeringId}/reviews`);
 }
 
-export interface CreateReviewResponse {
-  review_id: number;
+export interface ReviewInput {
   type: ReviewType;
-  status: string;
+  comment: string;
+}
+
+export interface CreateReviewResponse {
+  reviews: { review_id: number; type: ReviewType; status: string }[];
   rating: OfferingRatingResponse;
 }
 
-// 口コミとおすすめ度（1〜5）は両方必須で、まとめて保存される
+// 口コミ（1項目以上）とおすすめ度（1〜5）は両方必須で、まとめて保存される。
+// tagKeys は任意で、渡すと自分のタグをまるごと置き換える（空配列なら全部外す）
 export async function createReview(
   idToken: string | null | undefined,
   offeringId: number,
-  review: { type: ReviewType; comment: string; score: number }
+  submission: { score: number; reviews: ReviewInput[]; tagKeys?: string[] }
 ): Promise<CreateReviewResponse> {
   return fetchApi<CreateReviewResponse>('/reviews', {
     method: 'POST',
     headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
     body: JSON.stringify({
       offering_id: offeringId,
-      type: review.type,
-      comment: review.comment,
-      score: review.score,
+      score: submission.score,
+      reviews: submission.reviews,
+      tag_keys: submission.tagKeys,
     }),
   });
 }

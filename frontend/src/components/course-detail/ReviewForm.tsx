@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Send } from 'lucide-react';
 import {
   AlertDialog,
@@ -10,66 +10,116 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { getApiErrorMessage } from '@/lib/api';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { getApiErrorMessage, type OfferingTagsResponse, type ReviewInput, type ReviewType } from '@/lib/api';
 
-export type ReviewCategory = 'pros' | 'cons' | 'others' | 'criteria' | 'test_bring_in';
+export type ReviewCategory = ReviewType;
+
+export interface ReviewSubmission {
+  reviews: ReviewInput[];
+  // タグ一覧を取得できていないときは undefined（自分のタグを変更しない）
+  tagKeys?: string[];
+}
 
 interface ReviewFormProps {
-  onSubmit: (review: { type: ReviewCategory; comment: string }) => Promise<void> | void;
+  onSubmit: (submission: ReviewSubmission) => Promise<void> | void;
   // おすすめ度（星）の入力欄。口コミとセットで投稿する
   ratingSection: ReactNode;
   hasScore: boolean;
+  tagsData: OfferingTagsResponse | null;
   disabled?: boolean;
   disabledMessage?: string;
 }
 
-const categoryOptions: { value: ReviewCategory; label: string }[] = [
-  { value: 'pros', label: '良かったところ' },
-  { value: 'cons', label: '悪かったところ' },
-  { value: 'criteria', label: '評価基準' },
-  { value: 'test_bring_in', label: 'テスト持ち込み' },
-  { value: 'others', label: 'その他の情報' },
+type ChoiceCategory = 'criteria' | 'test_bring_in';
+type TextCategory = 'pros' | 'cons' | 'others';
+
+const choiceFields: { type: ChoiceCategory; label: string; choices: string[] }[] = [
+  {
+    type: 'criteria',
+    label: '評価基準',
+    choices: ['出席点あり', '期末テスト', '中間テスト', '期末レポート', '中間レポート', '毎回の課題'],
+  },
+  {
+    type: 'test_bring_in',
+    label: 'テスト持ち込み',
+    choices: ['持ち込みなし', 'レジュメ', '自筆ノート', '教科書'],
+  },
 ];
 
-const CRITERIA_CHOICES = ['出席点あり', '期末テスト', '中間テスト', '期末レポート', '中間レポート', '毎回の課題'];
-const TEST_BRING_IN_CHOICES = ['持ち込みなし', 'レジュメ', '自筆ノート', '教科書'];
+const textFields: { type: TextCategory; label: string }[] = [
+  { type: 'pros', label: '良かったところ' },
+  { type: 'cons', label: '悪かったところ' },
+  { type: 'others', label: 'その他の情報' },
+];
 
-const choicesByCategory: Partial<Record<ReviewCategory, string[]>> = {
-  criteria: CRITERIA_CHOICES,
-  test_bring_in: TEST_BRING_IN_CHOICES,
-};
+const emptyChoices: Record<ChoiceCategory, string[]> = { criteria: [], test_bring_in: [] };
+const emptyTexts: Record<TextCategory, string> = { pros: '', cons: '', others: '' };
+
+interface ChoiceGroupProps {
+  label: string;
+  options: { value: string; label: string }[];
+  selected: string[];
+  onChange: (values: string[]) => void;
+  disabled: boolean;
+}
+
+// 複数選べる選択式の入力欄
+function ChoiceGroup({ label, options, selected, onChange, disabled }: ChoiceGroupProps) {
+  return (
+    <div>
+      <p className="mb-2 text-sm font-medium text-gray-700">{label}</p>
+      <ToggleGroup
+        type="multiple"
+        aria-label={label}
+        value={selected}
+        onValueChange={onChange}
+        disabled={disabled}
+        className="flex w-full flex-wrap gap-2"
+      >
+        {options.map((option) => (
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value}
+            className="h-auto min-w-0 flex-none rounded-full first:rounded-full last:rounded-full border border-gray-200 bg-white px-3 py-1.5 text-sm font-normal text-gray-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-gray-600 data-[state=on]:border-[#2B4DCA] data-[state=on]:bg-[#2B4DCA] data-[state=on]:text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {option.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  );
+}
 
 export function ReviewForm({
   onSubmit,
   ratingSection,
   hasScore,
+  tagsData,
   disabled = false,
   disabledMessage,
 }: ReviewFormProps) {
-  const [type, setType] = useState<ReviewCategory>('pros');
-  const [comment, setComment] = useState('');
-  const [selectedChoices, setSelectedChoices] = useState<string[]>([]);
+  const [choices, setChoices] = useState(emptyChoices);
+  const [texts, setTexts] = useState(emptyTexts);
+  const [tagKeys, setTagKeys] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const choices = choicesByCategory[type];
-  const value = choices ? selectedChoices.join('、') : comment;
-  // おすすめ度と口コミの両方がそろったときだけ投稿できる
-  const canSubmit = !disabled && !submitting && hasScore && value.trim() !== '';
+  // 前に付けた自分のタグを選択済みにしておく
+  useEffect(() => {
+    setTagKeys(tagsData?.your_tags ?? []);
+  }, [tagsData]);
 
-  const handleCategoryChange = (next: ReviewCategory) => {
-    setType(next);
-    setComment('');
-    setSelectedChoices([]);
-  };
+  const reviews: ReviewInput[] = [
+    ...choiceFields.map(({ type }) => ({ type, comment: choices[type].join('、') })),
+    ...textFields.map(({ type }) => ({ type, comment: texts[type].trim() })),
+  ].filter((review) => review.comment !== '');
 
-  const toggleChoice = (choice: string) => {
-    setSelectedChoices((prev) =>
-      prev.includes(choice) ? prev.filter((c) => c !== choice) : [...prev, choice]
-    );
-  };
+  // おすすめ度と口コミ（どれか1項目以上）がそろったときだけ投稿できる。タグは任意
+  const inputDisabled = disabled || submitting;
+  const canSubmit = !inputDisabled && hasScore && reviews.length > 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,9 +132,9 @@ export function ReviewForm({
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({ type, comment: value.trim() });
-      setComment('');
-      setSelectedChoices([]);
+      await onSubmit({ reviews, tagKeys: tagsData ? tagKeys : undefined });
+      setChoices(emptyChoices);
+      setTexts(emptyTexts);
       setSubmitted(true);
       setTimeout(() => setSubmitted(false), 3000);
     } catch (err) {
@@ -116,59 +166,61 @@ export function ReviewForm({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-6">
         {ratingSection}
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {categoryOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => handleCategoryChange(option.value)}
-              disabled={disabled || submitting}
-              className={`rounded-xl border px-3 py-2 text-sm transition-colors ${
-                type === option.value
-                  ? 'border-[#2B4DCA] bg-blue-50 text-[#2B4DCA]'
-                  : 'border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:bg-blue-50'
-              } disabled:cursor-not-allowed disabled:opacity-50`}
-            >
-              {option.label}
-            </button>
+        <div className="space-y-4 border-t border-gray-100 pt-6">
+          <div>
+            <p className="text-sm font-medium text-gray-700">口コミ（どれか1つ以上必須）</p>
+            <p className="mt-1 text-xs md:text-sm text-gray-600">
+              評価基準・テスト持ち込み・自由記述のうち、書けるものだけで大丈夫です。
+            </p>
+          </div>
+
+          {choiceFields.map((field) => (
+            <ChoiceGroup
+              key={field.type}
+              label={field.label}
+              options={field.choices.map((choice) => ({ value: choice, label: choice }))}
+              selected={choices[field.type]}
+              onChange={(values) => setChoices((prev) => ({ ...prev, [field.type]: values }))}
+              disabled={inputDisabled}
+            />
           ))}
+
+          {tagsData && (
+            <ChoiceGroup
+              label="タグ（任意）"
+              options={tagsData.tags.map((tag) => ({ value: tag.key, label: tag.label }))}
+              selected={tagKeys}
+              onChange={setTagKeys}
+              disabled={inputDisabled}
+            />
+          )}
         </div>
 
-        {choices ? (
-          <div className="flex flex-wrap gap-2">
-            {choices.map((choice) => {
-              const isSelected = selectedChoices.includes(choice);
-              return (
-                <button
-                  key={choice}
-                  type="button"
-                  onClick={() => toggleChoice(choice)}
-                  disabled={disabled || submitting}
-                  aria-pressed={isSelected}
-                  className={`rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                    isSelected
-                      ? 'border-[#2B4DCA] bg-[#2B4DCA] text-white'
-                      : 'border-gray-200 bg-white text-gray-600 hover:border-blue-200 hover:bg-blue-50'
-                  } disabled:cursor-not-allowed disabled:opacity-50`}
-                >
-                  {choice}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder={`${categoryOptions.find((option) => option.value === type)?.label}を入力`}
-            rows={4}
-            disabled={disabled || submitting}
-            className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 transition-colors disabled:bg-gray-50 disabled:text-gray-400"
-          />
-        )}
+        <div className="space-y-4 border-t border-gray-100 pt-6">
+          <p className="text-sm font-medium text-gray-700">自由記述</p>
+          {textFields.map((field, index) => (
+            <div key={field.type}>
+              <label htmlFor={`review-${field.type}`} className="mb-2 block text-sm font-medium text-gray-700">
+                {index + 1}. {field.label}
+              </label>
+              <textarea
+                id={`review-${field.type}`}
+                value={texts[field.type]}
+                onChange={(e) => {
+                  const { value } = e.target;
+                  setTexts((prev) => ({ ...prev, [field.type]: value }));
+                }}
+                placeholder={`${field.label}を入力`}
+                rows={3}
+                disabled={inputDisabled}
+                className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-200 transition-colors disabled:bg-gray-50 disabled:text-gray-400"
+              />
+            </div>
+          ))}
+        </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3">
           <p className="text-xs md:text-sm text-gray-600">おすすめ度と口コミの両方を入力すると投稿できます。</p>

@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CheckCircle, XCircle, Info, Clock, ClipboardList, FileCheck2 } from 'lucide-react';
 import { User } from 'lucide-react';
-import { getReviews } from '@/lib/api';
+import { getReviews, type OfferingTagsResponse } from '@/lib/api';
 import { ReviewItem } from './ReviewItem';
-import { ReviewForm, ReviewCategory } from './ReviewForm';
+import { ReviewForm, type ReviewCategory, type ReviewSubmission } from './ReviewForm';
 
 interface SubmittedReview {
   type: ReviewCategory;
@@ -16,12 +16,14 @@ interface ReviewSectionsProps {
   cons: string[];
   others: string[];
   offeringId?: number;
-  // 口コミとおすすめ度をまとめて送信する
-  onSubmitReview: (review: { type: ReviewCategory; comment: string }) => Promise<void>;
+  // 口コミ・おすすめ度・タグをまとめて送信する
+  onSubmitReview: (submission: ReviewSubmission) => Promise<void>;
   // おすすめ度（星）が選択済みかどうか。未選択の間は投稿できない
   hasScore: boolean;
   // 投稿フォームの先頭に表示するおすすめ度の入力欄
   ratingSection: ReactNode;
+  // 選べるタグと自分のタグ。取得できていない間は null（タグ欄を出さない）
+  tagsData: OfferingTagsResponse | null;
 }
 
 const CATEGORY_LABELS: Record<ReviewCategory, string> = {
@@ -55,7 +57,7 @@ function EvaluationTags({ values }: { values: string[] }) {
   );
 }
 
-export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview, hasScore, ratingSection }: ReviewSectionsProps) {
+export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview, hasScore, ratingSection, tagsData }: ReviewSectionsProps) {
   const [submitted, setSubmitted] = useState<SubmittedReview[]>([]);
   const [apiReviews, setApiReviews] = useState<ApiReviews | null>(null);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -99,9 +101,9 @@ export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview,
     };
   }, [offeringId]);
 
-  const handleSubmit = async (review: { type: ReviewCategory; comment: string }) => {
-    await onSubmitReview(review);
-    setSubmitted((prev) => [...prev, { ...review, approved: false }]);
+  const handleSubmit = async (submission: ReviewSubmission) => {
+    await onSubmitReview(submission);
+    setSubmitted((prev) => [...prev, ...submission.reviews.map((review) => ({ ...review, approved: false }))]);
   };
 
   const displayPros = apiReviews?.pros ?? pros;
@@ -270,6 +272,7 @@ export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview,
         onSubmit={handleSubmit}
         ratingSection={ratingSection}
         hasScore={hasScore}
+        tagsData={tagsData}
         disabled={formDisabled}
         disabledMessage={disabledMessage}
       />

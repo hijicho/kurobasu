@@ -39,6 +39,9 @@ func SetupRoutes() http.Handler {
 	// DELETE /api/v1/offerings/{id}/ratings
 	// 効果：呼び出し元自身の評価だけを削除（評価の投稿は口コミとセットで POST /api/v1/reviews から行う）
 	mux.HandleFunc("/api/v1/offerings/{id}/ratings", middleware.OptionalAuth(methodHandler(http.MethodDelete, handlers.DeleteOfferingRating)))
+	// GET /api/v1/offerings/{id}/tags
+	// 効果：タグごとの件数（定義順）と、呼び出し元自身が付けたタグを取得（タグの投稿は POST /api/v1/reviews から行う）
+	mux.HandleFunc("/api/v1/offerings/{id}/tags", middleware.OptionalAuth(methodHandler(http.MethodGet, handlers.GetOfferingTags)))
 	// GET /api/v1/offerings/{id}/reviews
 	// 効果：特定の開講に尊するして国を一覧取得
 	mux.HandleFunc("/api/v1/offerings/{id}/reviews", methodHandler(http.MethodGet, handlers.ListReviews))
@@ -50,7 +53,7 @@ func SetupRoutes() http.Handler {
 	// 講義詳詳情報 (Reviews) API
 	// =====================
 	// POST /api/v1/reviews
-	// 効果：口コミとおすすめ度（1〜5）をセットで投稿（両方必須）。未ログインでも投稿でき、ログイン済みならユーザーに紐づく
+	// 効果：口コミとおすすめ度（1〜5）をセットで投稿（両方必須。タグは任意）。未ログインでも投稿でき、ログイン済みならユーザーに紐づく
 	mux.HandleFunc("/api/v1/reviews", middleware.OptionalAuth(methodHandler(http.MethodPost, handlers.CreateReview)))
 	// GET /api/v1/reviews/{id}
 	// (removed) 単一レビュー取得エンドポイントは廃止

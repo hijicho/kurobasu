@@ -74,7 +74,7 @@ func (r *OfferingRatingRepository) SaveRating(offeringID int64, userID *int64, v
 
 // saveRatingTx is SaveRating's body, run inside the caller's transaction so a
 // rating can be saved atomically with other rows (see
-// ReviewRepository.CreateReviewWithRating).
+// ReviewRepository.CreateSubmission).
 func saveRatingTx(tx *gorm.DB, offeringID int64, userID *int64, voterKey string, score int16) (OfferingRatingSummary, error) {
 	var summary OfferingRatingSummary
 	var offering models.Offering
