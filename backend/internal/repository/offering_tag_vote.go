@@ -63,44 +63,36 @@ func (r *OfferingTagVoteRepository) GetMyTags(offeringID int64, userID *int64, v
 	return keys, nil
 }
 
-// ReplaceMyTags sets the caller's tags on the offering to exactly tagKeys,
+// replaceMyTagsTx sets the caller's tags on the offering to exactly tagKeys,
 // removing any they had before. An empty tagKeys clears all their votes.
 // Inserts use ON CONFLICT DO NOTHING against the partial unique indexes, so
 // two concurrent requests from the same caller can't create duplicate votes.
-func (r *OfferingTagVoteRepository) ReplaceMyTags(offeringID int64, userID *int64, voterKey string, tagKeys []string) error {
+// It runs inside the caller's transaction (see
+// ReviewRepository.CreateSubmission), which has already checked the offering.
+func replaceMyTagsTx(tx *gorm.DB, offeringID int64, userID *int64, voterKey string, tagKeys []string) error {
 	if userID == nil && voterKey == "" {
 		return ErrNoVoterIdentity
 	}
 
-	return config.DB.Transaction(func(tx *gorm.DB) error {
-		var offering models.Offering
-		if err := tx.Select("offering_id").First(&offering, offeringID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrOfferingNotFound
-			}
+	if err := tagVoteCallerScope(tx, offeringID, userID, voterKey).Delete(&models.OfferingTagVote{}).Error; err != nil {
+		return err
+	}
+
+	now := time.Now()
+	for _, key := range tagKeys {
+		vote := models.OfferingTagVote{
+			OfferingID: offeringID,
+			TagKey:     key,
+			CreatedAt:  now,
+		}
+		if userID != nil {
+			vote.UserID = userID
+		} else {
+			vote.VoterKey = voterKey
+		}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&vote).Error; err != nil {
 			return err
 		}
-
-		if err := tagVoteCallerScope(tx, offeringID, userID, voterKey).Delete(&models.OfferingTagVote{}).Error; err != nil {
-			return err
-		}
-
-		now := time.Now()
-		for _, key := range tagKeys {
-			vote := models.OfferingTagVote{
-				OfferingID: offeringID,
-				TagKey:     key,
-				CreatedAt:  now,
-			}
-			if userID != nil {
-				vote.UserID = userID
-			} else {
-				vote.VoterKey = voterKey
-			}
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&vote).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }

@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CheckCircle, XCircle, Info, Clock, ClipboardList, FileCheck2 } from 'lucide-react';
 import { User } from 'lucide-react';
-import { createReview, getReviews } from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
+import { getReviews, type OfferingTagsResponse } from '@/lib/api';
 import { ReviewItem } from './ReviewItem';
-import { ReviewForm, ReviewCategory } from './ReviewForm';
+import { ReviewForm, type ReviewCategory, type ReviewSubmission } from './ReviewForm';
 
 interface SubmittedReview {
   type: ReviewCategory;
@@ -17,8 +16,14 @@ interface ReviewSectionsProps {
   cons: string[];
   others: string[];
   offeringId?: number;
-  // 「口コミを投稿する」フォームの直前に差し込む要素（おすすめ度の入力欄など）
-  ratingSection?: ReactNode;
+  // 口コミ・おすすめ度・タグをまとめて送信する
+  onSubmitReview: (submission: ReviewSubmission) => Promise<void>;
+  // おすすめ度（星）が選択済みかどうか。未選択の間は投稿できない
+  hasScore: boolean;
+  // 投稿フォームの先頭に表示するおすすめ度の入力欄
+  ratingSection: ReactNode;
+  // 選べるタグと自分のタグ。取得できていない間は null（タグ欄を出さない）
+  tagsData: OfferingTagsResponse | null;
 }
 
 const CATEGORY_LABELS: Record<ReviewCategory, string> = {
@@ -37,6 +42,19 @@ interface ApiReviews {
   test_bring_in: string[];
 }
 
+// 選択肢を見直す前の言葉を、いまの選択肢の言葉で表示する（保存データは変えない）
+const CRITERIA_DISPLAY_LABELS: Record<string, string> = {
+  期末テスト: 'テスト',
+  中間テスト: 'テスト',
+  期末レポート: 'レポート',
+  中間レポート: 'レポート',
+  出席点あり: '出席点',
+};
+
+function toDisplayCriteria(values: string[]) {
+  return Array.from(new Set(values.map((value) => CRITERIA_DISPLAY_LABELS[value] ?? value)));
+}
+
 function EvaluationTags({ values }: { values: string[] }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -52,8 +70,7 @@ function EvaluationTags({ values }: { values: string[] }) {
   );
 }
 
-export function ReviewSections({ pros, cons, others, offeringId, ratingSection }: ReviewSectionsProps) {
-  const { isAuthenticated, getIdToken } = useAuth();
+export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview, hasScore, ratingSection, tagsData }: ReviewSectionsProps) {
   const [submitted, setSubmitted] = useState<SubmittedReview[]>([]);
   const [apiReviews, setApiReviews] = useState<ApiReviews | null>(null);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -97,21 +114,15 @@ export function ReviewSections({ pros, cons, others, offeringId, ratingSection }
     };
   }, [offeringId]);
 
-  const handleSubmit = async (review: { type: ReviewCategory; comment: string }) => {
-    if (!offeringId) {
-      throw new Error('review submission is not available');
-    }
-
-    const idToken = isAuthenticated ? await getIdToken() : null;
-
-    await createReview(idToken, offeringId, review);
-    setSubmitted((prev) => [...prev, { ...review, approved: false }]);
+  const handleSubmit = async (submission: ReviewSubmission) => {
+    await onSubmitReview(submission);
+    setSubmitted((prev) => [...prev, ...submission.reviews.map((review) => ({ ...review, approved: false }))]);
   };
 
   const displayPros = apiReviews?.pros ?? pros;
   const displayCons = apiReviews?.cons ?? cons;
   const displayOthers = apiReviews?.others ?? others;
-  const displayCriteria = apiReviews?.criteria ?? [];
+  const displayCriteria = toDisplayCriteria(apiReviews?.criteria ?? []);
   const displayTestBringIn = apiReviews?.test_bring_in ?? [];
   const pendingList = submitted.filter((r) => !r.approved);
   const approvedList = submitted.filter((r) => r.approved);
@@ -270,9 +281,14 @@ export function ReviewSections({ pros, cons, others, offeringId, ratingSection }
         </div>
       )}
 
-      {ratingSection}
-
-      <ReviewForm onSubmit={handleSubmit} disabled={formDisabled} disabledMessage={disabledMessage} />
+      <ReviewForm
+        onSubmit={handleSubmit}
+        ratingSection={ratingSection}
+        hasScore={hasScore}
+        tagsData={tagsData}
+        disabled={formDisabled}
+        disabledMessage={disabledMessage}
+      />
     </div>
   );
 }
