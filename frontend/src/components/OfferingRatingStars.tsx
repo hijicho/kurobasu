@@ -11,14 +11,6 @@ export const rankClass: Record<RatingRank, string> = {
   C: 'bg-[#22b0ec] text-white border-[#22b0ec]',
 };
 
-export function rankForRating(rating?: number): RatingRank | undefined {
-  if (rating === undefined) return undefined;
-  if (rating >= 4.9) return 'AA';
-  if (rating >= 4.4) return 'A';
-  if (rating >= 3.0) return 'B';
-  return 'C';
-}
-
 interface OfferingRatingStarsProps {
   rating?: number;
   count: number;
@@ -71,7 +63,8 @@ export function OfferingRatingStars({
   const rounded = shownScore ? Math.round(shownScore) : 0;
   const starSize = size === 'lg' ? 'h-6 w-6 md:h-7 md:w-7' : size === 'md' ? 'h-5 w-5' : 'h-3.5 w-3.5';
   const textSize = size === 'lg' ? 'text-sm' : 'text-xs';
-  const resolvedRank = rank ?? rankForRating(rating);
+  // ランクは同じ年度・学期の中での順位（相対評価）なので、サーバーが返した値だけを使う。
+  const resolvedRank = rank;
   const hasReviewCount = reviewCount !== undefined && reviewCount > 0;
   const hasRating = rating !== undefined;
   const showRatingBlock = !hideRating && (hasRating || showWhenUnrated || interactive);

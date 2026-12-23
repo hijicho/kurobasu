@@ -207,7 +207,7 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rating := ratingResponseFromSummary(req.OfferingID, summary)
+	rating := ratingResponseFromSummary(req.OfferingID, summary, rankPoolForOffering(req.OfferingID))
 	rating.YourRating = &req.Score
 
 	// Return minimal created info (no user details)

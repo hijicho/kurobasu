@@ -12,7 +12,7 @@ import (
 	"github.com/hageruto/kurobasu/models"
 )
 
-func toOfferingResponse(off models.Offering, meetings []models.Meeting, rating repository.OfferingRatingSummary, reviews repository.ReviewSummary) dto.OfferingResponse {
+func toOfferingResponse(off models.Offering, meetings []models.Meeting, rating repository.OfferingRatingSummary, reviews repository.ReviewSummary, rankPool *ratingRankPool) dto.OfferingResponse {
 	meetingDTOs := make([]dto.MeetingResponse, len(meetings))
 	for j, m := range meetings {
 		meetingDTOs[j] = dto.MeetingResponse{
@@ -27,11 +27,7 @@ func toOfferingResponse(off models.Offering, meetings []models.Meeting, rating r
 		value := rating.AverageScore
 		ratingAverage = &value
 	}
-	var ratingRank *string
-	if rating.SampleCount > 0 {
-		rank := ratingRankForScore(rating.AverageScore)
-		ratingRank = &rank
-	}
+	ratingRank := rankPool.rankPtr(rating)
 
 	return dto.OfferingResponse{
 		OfferingID:      off.OfferingID,
@@ -57,19 +53,6 @@ func latestReviewAtPtr(reviews repository.ReviewSummary) *time.Time {
 	}
 	t := reviews.LatestCreatedAt
 	return &t
-}
-
-func ratingRankForScore(score float64) string {
-	switch {
-	case score >= 4.9:
-		return "AA"
-	case score >= 4.4:
-		return "A"
-	case score >= 3.0:
-		return "B"
-	default:
-		return "C"
-	}
 }
 
 // ListOfferingsByCategory - GET /api/v1/categories/{slug}/offerings
@@ -128,9 +111,10 @@ func ListOfferingsByCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rankPool := loadRatingRankPool(int16(academicYear), term)
 	items := make([]dto.OfferingResponse, len(offerings))
 	for i, off := range offerings {
-		items[i] = toOfferingResponse(off, meetingsByOffering[off.OfferingID], ratingsByOffering[off.OfferingID], reviewSummariesByOffering[off.OfferingID])
+		items[i] = toOfferingResponse(off, meetingsByOffering[off.OfferingID], ratingsByOffering[off.OfferingID], reviewSummariesByOffering[off.OfferingID], rankPool)
 	}
 
 	successResponse(w, dto.ListResponse{Items: items})
@@ -156,7 +140,8 @@ func GetOffering(w http.ResponseWriter, r *http.Request) {
 	reviewRepo := &repository.ReviewRepository{}
 	reviewSummariesByOffering, _ := reviewRepo.GetApprovedSummariesByOfferingIDs([]int64{offering.OfferingID})
 
-	response := toOfferingResponse(*offering, meetings, ratingsByOffering[offering.OfferingID], reviewSummariesByOffering[offering.OfferingID])
+	rankPool := loadRatingRankPool(offering.AcademicYear, offering.Term)
+	response := toOfferingResponse(*offering, meetings, ratingsByOffering[offering.OfferingID], reviewSummariesByOffering[offering.OfferingID], rankPool)
 
 	// 削除ボタンの表示可否をフロントで判断できるよう、このリクエストの投稿者
 	// (ログインユーザー or 既存の匿名Cookie)自身の評価があれば含める。ここでは
@@ -200,22 +185,32 @@ func DeleteOfferingRating(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	successResponse(w, ratingResponseFromSummary(offeringID, summary))
+	successResponse(w, ratingResponseFromSummary(offeringID, summary, rankPoolForOffering(offeringID)))
 }
 
 // ratingResponseFromSummary builds the rating portion of a response from an
 // aggregate summary, omitting average/rank when there are no ratings left
 // (SampleCount == 0) rather than reporting a misleading zero.
-func ratingResponseFromSummary(offeringID int64, summary repository.OfferingRatingSummary) dto.OfferingRatingResponse {
+func ratingResponseFromSummary(offeringID int64, summary repository.OfferingRatingSummary, rankPool *ratingRankPool) dto.OfferingRatingResponse {
 	response := dto.OfferingRatingResponse{
 		OfferingID:  offeringID,
 		RatingCount: summary.SampleCount,
 	}
 	if summary.SampleCount > 0 {
 		average := summary.AverageScore
-		rank := ratingRankForScore(summary.AverageScore)
 		response.RatingAverage = &average
-		response.RatingRank = &rank
+		response.RatingRank = rankPool.rankPtr(summary)
 	}
 	return response
+}
+
+// rankPoolForOffering は、その授業と同じ年度・学期の授業の平均点を読み込む
+// （評価の投稿・削除の直後に、新しい平均点での相対ランクを返すため）。
+func rankPoolForOffering(offeringID int64) *ratingRankPool {
+	offRepo := &repository.OfferingRepository{}
+	offering, err := offRepo.GetOfferingByID(offeringID)
+	if err != nil {
+		return nil
+	}
+	return loadRatingRankPool(offering.AcademicYear, offering.Term)
 }
