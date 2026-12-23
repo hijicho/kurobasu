@@ -256,7 +256,7 @@ func RunMigrations() error {
 		return err
 	}
 	// One vote per person per tag per offering, enforced at the DB level
-	// (see OfferingTagVoteRepository.ReplaceMyTags).
+	// (see repository.replaceMyTagsTx).
 	if err := config.DB.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS idx_offering_tag_votes_user_unique
 		ON offering_tag_votes (offering_id, user_id, tag_key)

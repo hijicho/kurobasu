@@ -296,8 +296,11 @@ func TestListReviews(t *testing.T) {
 func TestCreateReview(t *testing.T) {
 	body := dto.CreateReviewRequest{
 		OfferingID: 1,
-		Type:       "pros",
-		Comment:    "Well-structured lectures.",
+		Score:      4,
+		Reviews: []dto.ReviewInput{
+			{Type: "criteria", Comment: "期末テスト"},
+			{Type: "pros", Comment: "Well-structured lectures."},
+		},
 	}
 
 	w := doRequest(t, "POST", "/api/v1/reviews", body)
@@ -306,6 +309,35 @@ func TestCreateReview(t *testing.T) {
 	if w.Code != http.StatusNotFound && w.Code != http.StatusCreated {
 		t.Errorf("Status code: got %d, want 404 or 201", w.Code)
 	}
+}
+
+// 口コミとおすすめ度は両方必須。片方だけの投稿は 400 になる
+func TestCreateReview_InvalidRequests(t *testing.T) {
+	pros := []dto.ReviewInput{{Type: "pros", Comment: "comment"}}
+	cases := map[string]dto.CreateReviewRequest{
+		"score missing":       {OfferingID: 1, Reviews: pros},
+		"score out of range":  {OfferingID: 1, Score: 6, Reviews: pros},
+		"reviews missing":     {OfferingID: 1, Score: 4},
+		"tags without review": {OfferingID: 1, Score: 4, TagKeys: &[]string{"attendance_required"}},
+		"comment blank":       {OfferingID: 1, Score: 4, Reviews: []dto.ReviewInput{{Type: "pros", Comment: "  "}}},
+		"unknown type":        {OfferingID: 1, Score: 4, Reviews: []dto.ReviewInput{{Type: "x", Comment: "comment"}}},
+		"duplicate type":      {OfferingID: 1, Score: 4, Reviews: append(pros[:1:1], pros...)},
+		"unknown tag":         {OfferingID: 1, Score: 4, Reviews: pros, TagKeys: &[]string{"no_such_tag"}},
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := doRequest(t, "POST", "/api/v1/reviews", body)
+			assertStatusCode(t, w.Code, http.StatusBadRequest)
+		})
+	}
+}
+
+// おすすめ度だけ・タグだけを投稿する経路は無い
+func TestRatingOrTagsOnly_NotAllowed(t *testing.T) {
+	w := doRequest(t, "POST", "/api/v1/offerings/1/ratings", map[string]int{"score": 4})
+	assertStatusCode(t, w.Code, http.StatusMethodNotAllowed)
+	w = doRequest(t, "PUT", "/api/v1/offerings/1/tags", map[string][]string{"tag_keys": {}})
+	assertStatusCode(t, w.Code, http.StatusMethodNotAllowed)
 }
 
 // TestGetReview removed: single-review endpoint deprecated
@@ -460,10 +492,10 @@ func TestResponseContentType(t *testing.T) {
 	endpoints := []struct {
 		method string
 		path   string
-		}{
-			{"GET", "/api/v1/categories"},
-			{"GET", "/api/v1/meta/site-settings"},
-		}
+	}{
+		{"GET", "/api/v1/categories"},
+		{"GET", "/api/v1/meta/site-settings"},
+	}
 
 	for _, ep := range endpoints {
 		w := doRequest(t, ep.method, ep.path, nil)

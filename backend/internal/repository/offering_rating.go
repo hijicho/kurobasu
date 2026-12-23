@@ -88,78 +88,88 @@ func (r *OfferingRatingRepository) GetRatedAveragesByTerm(academicYear int16, te
 func (r *OfferingRatingRepository) SaveRating(offeringID int64, userID *int64, voterKey string, score int16) (OfferingRatingSummary, error) {
 	var summary OfferingRatingSummary
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
-		var offering models.Offering
-		if err := tx.Select("offering_id").First(&offering, offeringID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrOfferingNotFound
-			}
-			return err
-		}
-
-		now := time.Now()
-		switch {
-		case userID != nil:
-			rating := models.OfferingRating{
-				OfferingID: offeringID,
-				UserID:     userID,
-				Score:      score,
-				CreatedAt:  now,
-				UpdatedAt:  now,
-			}
-			if err := tx.Clauses(clause.OnConflict{
-				Columns:     []clause.Column{{Name: "offering_id"}, {Name: "user_id"}},
-				TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "user_id IS NOT NULL"}}},
-				DoUpdates:   clause.AssignmentColumns([]string{"score", "updated_at"}),
-			}).Create(&rating).Error; err != nil {
-				return err
-			}
-		case voterKey != "":
-			rating := models.OfferingRating{
-				OfferingID: offeringID,
-				VoterKey:   voterKey,
-				Score:      score,
-				CreatedAt:  now,
-				UpdatedAt:  now,
-			}
-			if err := tx.Clauses(clause.OnConflict{
-				Columns:     []clause.Column{{Name: "offering_id"}, {Name: "voter_key"}},
-				TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "voter_key <> ''"}}},
-				DoUpdates:   clause.AssignmentColumns([]string{"score", "updated_at"}),
-			}).Create(&rating).Error; err != nil {
-				return err
-			}
-		default:
-			if err := tx.Create(&models.OfferingRating{
-				OfferingID: offeringID,
-				Score:      score,
-				CreatedAt:  now,
-				UpdatedAt:  now,
-			}).Error; err != nil {
-				return err
-			}
-		}
-
-		var row struct {
-			OfferingID   int64
-			AverageScore float64
-			SampleCount  int
-		}
-		if err := tx.
-			Model(&models.OfferingRating{}).
-			Select("offering_id, AVG(score) AS average_score, COUNT(*) AS sample_count").
-			Where("offering_id = ?", offeringID).
-			Group("offering_id").
-			Scan(&row).Error; err != nil {
-			return err
-		}
-		summary = OfferingRatingSummary{
-			OfferingID:   row.OfferingID,
-			AverageScore: row.AverageScore,
-			SampleCount:  row.SampleCount,
-		}
-		return nil
+		var err error
+		summary, err = saveRatingTx(tx, offeringID, userID, voterKey, score)
+		return err
 	})
 	return summary, err
+}
+
+// saveRatingTx is SaveRating's body, run inside the caller's transaction so a
+// rating can be saved atomically with other rows (see
+// ReviewRepository.CreateSubmission).
+func saveRatingTx(tx *gorm.DB, offeringID int64, userID *int64, voterKey string, score int16) (OfferingRatingSummary, error) {
+	var summary OfferingRatingSummary
+	var offering models.Offering
+	if err := tx.Select("offering_id").First(&offering, offeringID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return summary, ErrOfferingNotFound
+		}
+		return summary, err
+	}
+
+	now := time.Now()
+	switch {
+	case userID != nil:
+		rating := models.OfferingRating{
+			OfferingID: offeringID,
+			UserID:     userID,
+			Score:      score,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:     []clause.Column{{Name: "offering_id"}, {Name: "user_id"}},
+			TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "user_id IS NOT NULL"}}},
+			DoUpdates:   clause.AssignmentColumns([]string{"score", "updated_at"}),
+		}).Create(&rating).Error; err != nil {
+			return summary, err
+		}
+	case voterKey != "":
+		rating := models.OfferingRating{
+			OfferingID: offeringID,
+			VoterKey:   voterKey,
+			Score:      score,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:     []clause.Column{{Name: "offering_id"}, {Name: "voter_key"}},
+			TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "voter_key <> ''"}}},
+			DoUpdates:   clause.AssignmentColumns([]string{"score", "updated_at"}),
+		}).Create(&rating).Error; err != nil {
+			return summary, err
+		}
+	default:
+		if err := tx.Create(&models.OfferingRating{
+			OfferingID: offeringID,
+			Score:      score,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		}).Error; err != nil {
+			return summary, err
+		}
+	}
+
+	var row struct {
+		OfferingID   int64
+		AverageScore float64
+		SampleCount  int
+	}
+	if err := tx.
+		Model(&models.OfferingRating{}).
+		Select("offering_id, AVG(score) AS average_score, COUNT(*) AS sample_count").
+		Where("offering_id = ?", offeringID).
+		Group("offering_id").
+		Scan(&row).Error; err != nil {
+		return summary, err
+	}
+	summary = OfferingRatingSummary{
+		OfferingID:   row.OfferingID,
+		AverageScore: row.AverageScore,
+		SampleCount:  row.SampleCount,
+	}
+	return summary, nil
 }
 
 // ErrRatingNotFound is returned when the caller (by userID or voterKey) has

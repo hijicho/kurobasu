@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -160,52 +159,6 @@ func GetOffering(w http.ResponseWriter, r *http.Request) {
 	}
 
 	successResponse(w, response)
-}
-
-// CreateOfferingRating - POST /api/v1/offerings/{id}/ratings
-func CreateOfferingRating(w http.ResponseWriter, r *http.Request) {
-	offeringID := extractID(r, "id")
-
-	var req dto.CreateOfferingRatingRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		errorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-	if req.Score < 1 || req.Score > 5 {
-		errorResponse(w, http.StatusBadRequest, "score must be between 1 and 5")
-		return
-	}
-
-	var userID *int64
-	if user, ok := middleware.CurrentUser(r); ok {
-		userID = &user.UserID
-	}
-
-	var voterKey string
-	if userID == nil {
-		if !allowRatingSubmission(clientIP(r)) {
-			errorResponse(w, http.StatusTooManyRequests, "評価の投稿が多すぎます。しばらくしてから再度お試しください。")
-			return
-		}
-		voterKey = voterKeyFromRequest(w, r)
-	}
-
-	ratingRepo := &repository.OfferingRatingRepository{}
-	summary, err := ratingRepo.SaveRating(offeringID, userID, voterKey, req.Score)
-	if err != nil {
-		if errors.Is(err, repository.ErrOfferingNotFound) {
-			errorResponse(w, http.StatusNotFound, "Offering not found")
-			return
-		}
-		errorResponse(w, http.StatusInternalServerError, "Failed to save rating")
-		return
-	}
-
-	response := ratingResponseFromSummary(offeringID, summary, rankPoolForOffering(offeringID))
-	response.YourRating = &req.Score
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{"data": response})
 }
 
 // DeleteOfferingRating - DELETE /api/v1/offerings/{id}/ratings

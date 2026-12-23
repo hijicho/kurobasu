@@ -112,7 +112,8 @@ var validReviewTypes = map[string]models.UserReviewType{
 }
 
 // CreateReview - POST /api/v1/reviews
-// 1回の投稿で pros/cons/others のいずれか1行を作成する
+// 1回の投稿で、口コミ（1項目以上）と投稿者のおすすめ度（1〜5）をまとめて保存する。
+// どちらか片方だけの投稿は受け付けない。タグは任意。
 func CreateReview(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateReviewRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -120,14 +121,12 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reviewType, ok := validReviewTypes[strings.TrimSpace(req.Type)]
-	if !ok {
-		errorResponse(w, http.StatusBadRequest, "type must be one of: pros, cons, others")
+	if req.Score < 1 || req.Score > 5 {
+		errorResponse(w, http.StatusBadRequest, "score must be between 1 and 5")
 		return
 	}
-	comment := strings.TrimSpace(req.Comment)
-	if comment == "" {
-		errorResponse(w, http.StatusBadRequest, "comment is required")
+	if len(req.Reviews) == 0 {
+		errorResponse(w, http.StatusBadRequest, "at least one review is required")
 		return
 	}
 
@@ -137,18 +136,69 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now()
-	review := &models.UserReview{
-		UserID:     userID,
-		OfferingID: req.OfferingID,
-		Comment:    comment,
-		Type:       reviewType,
-		Status:     models.UserReviewStatusPending,
-		CreatedAt:  now,
-		UpdatedAt:  now,
+	reviews := make([]*models.UserReview, 0, len(req.Reviews))
+	seenTypes := make(map[models.UserReviewType]struct{}, len(req.Reviews))
+	for _, input := range req.Reviews {
+		reviewType, ok := validReviewTypes[strings.TrimSpace(input.Type)]
+		if !ok {
+			errorResponse(w, http.StatusBadRequest, "type must be one of: pros, cons, others, criteria, test_bring_in")
+			return
+		}
+		if _, dup := seenTypes[reviewType]; dup {
+			errorResponse(w, http.StatusBadRequest, "each review type can appear only once")
+			return
+		}
+		seenTypes[reviewType] = struct{}{}
+
+		comment := strings.TrimSpace(input.Comment)
+		if comment == "" {
+			errorResponse(w, http.StatusBadRequest, "comment is required")
+			return
+		}
+		reviews = append(reviews, &models.UserReview{
+			UserID:     userID,
+			OfferingID: req.OfferingID,
+			Comment:    comment,
+			Type:       reviewType,
+			Status:     models.UserReviewStatusPending,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		})
+	}
+
+	var tagKeys *[]string
+	if req.TagKeys != nil {
+		keys, unknown := normalizeTagKeys(*req.TagKeys)
+		if unknown != "" {
+			errorResponse(w, http.StatusBadRequest, "unknown tag: "+unknown)
+			return
+		}
+		tagKeys = &keys
+	}
+
+	var voterKey string
+	if userID == nil {
+		voterKey = voterKeyFromRequest(w, r)
+		// 投稿数の制限は、評価の件数が増える「その授業への初回投稿」だけに
+		// かける。2回目以降は自分の評価の上書きなので、口コミを書き足す人を
+		// 止めない。
+		ratingRepo := &repository.OfferingRatingRepository{}
+		if _, err := ratingRepo.GetMyRating(req.OfferingID, nil, voterKey); err != nil && !allowRatingSubmission(clientIP(r)) {
+			errorResponse(w, http.StatusTooManyRequests, "評価の投稿が多すぎます。しばらくしてから再度お試しください。")
+			return
+		}
 	}
 
 	revRepo := &repository.ReviewRepository{}
-	if err := revRepo.CreateReviews([]*models.UserReview{review}); err != nil {
+	summary, err := revRepo.CreateSubmission(repository.Submission{
+		OfferingID: req.OfferingID,
+		UserID:     userID,
+		VoterKey:   voterKey,
+		Score:      req.Score,
+		Reviews:    reviews,
+		TagKeys:    tagKeys,
+	})
+	if err != nil {
 		if errors.Is(err, repository.ErrOfferingNotFound) {
 			errorResponse(w, http.StatusNotFound, "Offering not found")
 			return
@@ -157,13 +207,23 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rating := ratingResponseFromSummary(req.OfferingID, summary, rankPoolForOffering(req.OfferingID))
+	rating.YourRating = &req.Score
+
 	// Return minimal created info (no user details)
+	created := make([]map[string]interface{}, len(reviews))
+	for i, review := range reviews {
+		created[i] = map[string]interface{}{
+			"review_id": review.UserReviewID,
+			"type":      string(review.Type),
+			"status":    string(review.Status),
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{
-		"review_id": review.UserReviewID,
-		"type":      string(review.Type),
-		"status":    string(models.UserReviewStatusPending),
+		"reviews": created,
+		"rating":  rating,
 	}})
 }
 

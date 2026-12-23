@@ -29,6 +29,8 @@ interface OfferingRatingStarsProps {
   // true のとき、評価が付いていても星・ランク・点数を一切表示しない
   // （そのカテゴリではおすすめ度自体を見せたくない場合用。口コミ件数は表示する）。
   hideRating?: boolean;
+  // true の場合、星の横のランク・平均・件数を出さず星だけを表示する（入力欄用）。
+  hideSummary?: boolean;
   // true のとき、星・点数は表示したままランクバッジだけ非表示にする
   // （カード右上などに別途ランクバッジを出す場合、二重表示を避けるために使う）。
   hideRankBadge?: boolean;
@@ -51,6 +53,7 @@ export function OfferingRatingStars({
   reviewCount,
   showWhenUnrated = true,
   hideRating = false,
+  hideSummary = false,
   hideRankBadge = false,
   compact = false,
 }: OfferingRatingStarsProps) {
@@ -116,12 +119,12 @@ export function OfferingRatingStars({
               );
             })}
           </div>
-          {resolvedRank && !hideRankBadge ? (
+          {resolvedRank && !hideRankBadge && !hideSummary ? (
             <span className={`rounded border px-1.5 py-0.5 font-bold ${textSize} ${rankClass[resolvedRank]}`}>
               {resolvedRank}
             </span>
           ) : null}
-          {rating !== undefined ? (
+          {hideSummary ? null : rating !== undefined ? (
             <span className={`${textSize} text-gray-600`}>
               {rating.toFixed(1)} / 5（{count}件）
             </span>

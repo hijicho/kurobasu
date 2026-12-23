@@ -4,6 +4,7 @@ import { Footer } from '../components/Footer';
 import { ExternalLinkButton } from '../components/ExternalLinkButton';
 import { Header } from '../components/Header';
 import { GlossaryModal } from '../components/GlossaryModal';
+import { PastYearsModal } from '../components/PastYearsModal';
 import { PublicAdBanner } from '../components/PublicAdBanner';
 import { getCategories, Category } from '../lib/api';
 import { publicCategoryPath, publicTopPath, termLabels } from '../lib/public-routing';
@@ -31,6 +32,7 @@ export function TopPage({ academicYear, term }: TopPageProps) {
   const [specializedOpen, setSpecializedOpen] = useState(false);
   const [secondLanguageOpen, setSecondLanguageOpen] = useState(false);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [pastYearsOpen, setPastYearsOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -133,6 +135,15 @@ export function TopPage({ academicYear, term }: TopPageProps) {
             >
               大学用語はこちら
             </button>
+            {/* 過去の年度リンク */}
+            <div className="mt-2">
+              <button
+                onClick={() => setPastYearsOpen(true)}
+                className="text-theme-primary hover:underline inline-flex items-center gap-1 font-bold"
+              >
+                過去の年度はこちら
+              </button>
+            </div>
           </div>
 
           {/* カテゴリボタン＆専門科目セクション - 統一背景 */}
@@ -293,6 +304,9 @@ export function TopPage({ academicYear, term }: TopPageProps) {
 
       {/* 大学用語モーダル */}
       <GlossaryModal isOpen={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
+
+      {/* 過去の年度モーダル */}
+      <PastYearsModal isOpen={pastYearsOpen} onClose={() => setPastYearsOpen(false)} />
 
       <Footer />
     </div>

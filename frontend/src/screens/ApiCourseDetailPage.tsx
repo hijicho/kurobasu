@@ -6,7 +6,7 @@ import { Breadcrumb } from '@/components/Breadcrumb';
 import { Footer } from '@/components/Footer';
 import { Header } from '@/components/Header';
 import { ReviewSections } from '@/components/course-detail/ReviewSections';
-import { OfferingTagForm } from '@/components/course-detail/OfferingTagForm';
+import type { ReviewSubmission } from '@/components/course-detail/ReviewForm';
 import { OfferingTagResults } from '@/components/course-detail/OfferingTagResults';
 import { OfferingRatingStars } from '@/components/OfferingRatingStars';
 import { RatingRenewalNotice } from '@/components/RatingRenewalNotice';
@@ -22,12 +22,11 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import {
-  createOfferingRating,
+  createReview,
   deleteOfferingRating,
   getApiErrorMessage,
   getOffering,
   getOfferingTags,
-  updateOfferingTags,
   type Offering,
   type OfferingTagsResponse,
 } from '@/lib/api';
@@ -86,8 +85,6 @@ export function ApiCourseDetailPage({
   const [tagsData, setTagsData] = useState<OfferingTagsResponse | null>(null);
   const [tagsLoading, setTagsLoading] = useState(true);
   const [tagsError, setTagsError] = useState<string | null>(null);
-  const [savingTags, setSavingTags] = useState(false);
-  const [tagMessage, setTagMessage] = useState<string | null>(null);
 
   // タグの件数と自分のタグを取得する。ログイン状態で「自分のタグ」の
   // 見分け方（user_id / 匿名ID）が変わるので、ログイン状態が変わったら取り直す
@@ -121,21 +118,6 @@ export function ApiCourseDetailPage({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offeringId, isAuthenticated]);
-
-  const handleSaveTags = async (tagKeys: string[]) => {
-    setSavingTags(true);
-    setTagMessage(null);
-    try {
-      const idToken = await getIdToken();
-      const response = await updateOfferingTags(offeringId, tagKeys, idToken);
-      setTagsData(response);
-      setTagMessage(tagKeys.length > 0 ? 'タグを保存しました。' : 'あなたのタグを外しました。');
-    } catch (err) {
-      setTagMessage(getApiErrorMessage(err, 'タグの保存に失敗しました。'));
-    } finally {
-      setSavingTags(false);
-    }
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -196,19 +178,24 @@ export function ApiCourseDetailPage({
     return Array.from(new Set(classrooms)).join(' / ');
   }, [offering]);
 
-  // 星をクリックした時点ではまだ選択のみ（送信は「反映する」ボタンから確認の上で行う）
+  // 星をクリックした時点ではまだ選択のみ（送信は口コミとまとめて「投稿する」ボタンから行う）
   const handlePickScore = (score: number) => {
     setSelectedScore(score);
     setRatingMessage(null);
   };
 
-  const handleConfirmRate = async () => {
-    if (!offering || selectedScore === null) return;
+  const handleSubmitReview = async (submission: ReviewSubmission) => {
+    if (!offering || selectedScore === null) {
+      throw new Error('rating is required');
+    }
     setSavingRating(true);
     setRatingMessage(null);
     try {
       const idToken = await getIdToken();
-      const rating = await createOfferingRating(offering.offering_id, selectedScore, idToken);
+      const { rating } = await createReview(idToken, offering.offering_id, {
+        ...submission,
+        score: selectedScore,
+      });
       setOffering({
         ...offering,
         rating_average: rating.rating_average,
@@ -216,9 +203,14 @@ export function ApiCourseDetailPage({
         rating_rank: rating.rating_rank,
       });
       setHasOwnRating(true);
-      setRatingMessage('おすすめ度を保存しました。');
-    } catch (err) {
-      setRatingMessage(getApiErrorMessage(err, 'おすすめ度の保存に失敗しました。'));
+
+      // 投稿は済んでいるので、タグの再取得に失敗しても投稿エラーにはしない
+      try {
+        setTagsData(await getOfferingTags(offering.offering_id, idToken));
+        setTagsError(null);
+      } catch (err) {
+        console.error('Failed to refresh tags:', err);
+      }
     } finally {
       setSavingRating(false);
     }
@@ -339,7 +331,7 @@ export function ApiCourseDetailPage({
                     <RatingRenewalNotice />
                   </div>
                   <p className="mt-1 text-xs md:text-sm text-gray-600">
-                    1〜5 の星でこの授業のおすすめ度を投稿できます。
+                    口コミとあわせて、1〜5 の星でこの授業のおすすめ度を投稿できます。
                   </p>
                 </div>
                 <OfferingRatingStars
@@ -359,60 +351,28 @@ export function ApiCourseDetailPage({
                 cons={[]}
                 others={[]}
                 offeringId={offering.offering_id}
+                onSubmitReview={handleSubmitReview}
+                hasScore={selectedScore !== null}
+                tagsData={tagsData}
                 ratingSection={
-                  <>
-                  <div className="rounded-2xl border border-gray-200 bg-white p-4 md:p-6">
-                    <p className="text-xs font-semibold text-[#2B4DCA]">去年この授業を受けた人へ</p>
-                    <p className="mb-2 text-sm font-medium text-gray-700">あなたのおすすめ度</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:min-h-10">
                     <OfferingRatingStars
-                      rating={offering.rating_average}
                       count={offering.rating_count}
-                      rank={offering.rating_rank}
+                      hideSummary
                       size="lg"
                       interactive
                       selectedScore={selectedScore}
                       disabled={savingRating}
                       onSelect={handlePickScore}
                     />
-                    <div className="mt-2 flex flex-wrap items-center gap-3 md:mt-3">
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <button
-                            type="button"
-                            disabled={selectedScore === null || savingRating}
-                            className="rounded-lg bg-[#2B4DCA] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#243fa8] disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {savingRating ? '送信中…' : '反映する'}
-                          </button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent className="bg-white">
-                          <AlertDialogHeader>
-                            <AlertDialogTitle className="text-black">評価を投稿しますか？</AlertDialogTitle>
-                            <AlertDialogDescription className="text-gray-600">
-                              皆様の評価の上で成り立っています。くれぐれも正当な評価をお願いいたします。
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel className="border-gray-200 bg-white text-black hover:bg-gray-50">
-                              キャンセル
-                            </AlertDialogCancel>
-                            <AlertDialogAction
-                              onClick={handleConfirmRate}
-                              disabled={savingRating}
-                              className="bg-[#2B4DCA] text-white hover:bg-[#243fa8] disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              投稿する
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
+                    <div className="flex flex-wrap items-center gap-3">
                       {hasOwnRating && (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <button
                               type="button"
                               disabled={savingRating}
-                              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {savingRating ? '処理中…' : '取消する'}
                             </button>
@@ -421,7 +381,7 @@ export function ApiCourseDetailPage({
                             <AlertDialogHeader>
                               <AlertDialogTitle className="text-black">評価を取り消しますか？</AlertDialogTitle>
                               <AlertDialogDescription className="text-gray-600">
-                                あなたが投稿したこの授業へのおすすめ度を取り消します。みんなのおすすめ度からも反映されなくなります。
+                                あなたが投稿したこの授業へのおすすめ度を取り消します。みんなのおすすめ度からも反映されなくなります。投稿した口コミとタグは取り消されません。
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -442,16 +402,6 @@ export function ApiCourseDetailPage({
                       {ratingMessage ? <p className="text-sm text-gray-600">{ratingMessage}</p> : null}
                     </div>
                   </div>
-                  {tagsData && (
-                    <OfferingTagForm
-                      tags={tagsData.tags}
-                      yourTags={tagsData.your_tags}
-                      saving={savingTags}
-                      message={tagMessage}
-                      onSave={handleSaveTags}
-                    />
-                  )}
-                  </>
                 }
               />
             </div>

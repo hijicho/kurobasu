@@ -226,18 +226,6 @@ export interface OfferingRatingResponse {
   your_rating?: number;
 }
 
-export async function createOfferingRating(
-  offeringId: number,
-  score: number,
-  idToken?: string | null
-): Promise<OfferingRatingResponse> {
-  return fetchApi<OfferingRatingResponse>(`/offerings/${offeringId}/ratings`, {
-    method: 'POST',
-    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
-    body: JSON.stringify({ score }),
-  });
-}
-
 export async function deleteOfferingRating(
   offeringId: number,
   idToken?: string | null
@@ -271,19 +259,6 @@ export async function getOfferingTags(
   });
 }
 
-// 自分のタグを tagKeys でまるごと置き換える（空配列なら全部外す）
-export async function updateOfferingTags(
-  offeringId: number,
-  tagKeys: string[],
-  idToken?: string | null
-): Promise<OfferingTagsResponse> {
-  return fetchApi<OfferingTagsResponse>(`/offerings/${offeringId}/tags`, {
-    method: 'PUT',
-    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
-    body: JSON.stringify({ tag_keys: tagKeys }),
-  });
-}
-
 export type ReviewType = 'pros' | 'cons' | 'others' | 'criteria' | 'test_bring_in';
 
 export interface ReviewsResponse {
@@ -299,24 +274,31 @@ export async function getReviews(offeringId: number): Promise<ReviewsResponse> {
   return fetchApi<ReviewsResponse>(`/offerings/${offeringId}/reviews`);
 }
 
-export interface CreateReviewResponse {
-  review_id: number;
+export interface ReviewInput {
   type: ReviewType;
-  status: string;
+  comment: string;
 }
 
+export interface CreateReviewResponse {
+  reviews: { review_id: number; type: ReviewType; status: string }[];
+  rating: OfferingRatingResponse;
+}
+
+// 口コミ（1項目以上）とおすすめ度（1〜5）は両方必須で、まとめて保存される。
+// tagKeys は任意で、渡すと自分のタグをまるごと置き換える（空配列なら全部外す）
 export async function createReview(
   idToken: string | null | undefined,
   offeringId: number,
-  review: { type: ReviewType; comment: string }
+  submission: { score: number; reviews: ReviewInput[]; tagKeys?: string[] }
 ): Promise<CreateReviewResponse> {
   return fetchApi<CreateReviewResponse>('/reviews', {
     method: 'POST',
-    headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
     body: JSON.stringify({
       offering_id: offeringId,
-      type: review.type,
-      comment: review.comment,
+      score: submission.score,
+      reviews: submission.reviews,
+      tag_keys: submission.tagKeys,
     }),
   });
 }

@@ -3,7 +3,6 @@ package repository
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/hageruto/kurobasu/config"
@@ -210,31 +209,38 @@ func (r *ReviewRepository) BulkInsertReviews(reviews []*models.UserReview) error
 	return config.DB.Create(&reviews).Error
 }
 
-// CreateReviews creates review rows atomically. All rows must reference the same offering.
-func (r *ReviewRepository) CreateReviews(reviews []*models.UserReview) error {
-	if len(reviews) == 0 {
-		return nil
-	}
+// Submission is everything one person posts from the course page at once.
+type Submission struct {
+	OfferingID int64
+	UserID     *int64
+	// VoterKey identifies anonymous submitters (see
+	// OfferingRatingRepository.SaveRating).
+	VoterKey string
+	Score    int16
+	Reviews  []*models.UserReview
+	// TagKeys replaces the submitter's tags; nil leaves them untouched.
+	TagKeys *[]string
+}
 
-	// Ensure the referenced offering exists to avoid FK constraint errors
-	offeringID := reviews[0].OfferingID
-	var off models.Offering
-	if err := config.DB.First(&off, offeringID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("%w: %d", ErrOfferingNotFound, offeringID)
+// CreateSubmission saves the rating, reviews and tags in a single transaction,
+// so none of them can be stored without the others.
+func (r *ReviewRepository) CreateSubmission(sub Submission) (OfferingRatingSummary, error) {
+	var summary OfferingRatingSummary
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		// Also verifies that the offering exists, before the inserts below
+		// could hit the FK constraint.
+		var err error
+		summary, err = saveRatingTx(tx, sub.OfferingID, sub.UserID, sub.VoterKey, sub.Score)
+		if err != nil {
+			return err
 		}
-		return err
-	}
-
-	return config.DB.Transaction(func(tx *gorm.DB) error {
-		for _, review := range reviews {
-			if review.Status == "" {
-				review.Status = models.UserReviewStatusPending
-			}
-			if err := tx.Create(review).Error; err != nil {
-				return err
-			}
+		if err := tx.Create(&sub.Reviews).Error; err != nil {
+			return err
+		}
+		if sub.TagKeys != nil {
+			return replaceMyTagsTx(tx, sub.OfferingID, sub.UserID, sub.VoterKey, *sub.TagKeys)
 		}
 		return nil
 	})
+	return summary, err
 }
