@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
-import { TimetableView } from '../components/TimetableView';
+import { TimetableView, type CourseCard } from '../components/TimetableView';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { getOfferings, Offering } from '../lib/api';
 import { publicTopPath, termLabels } from '../lib/public-routing';
@@ -122,6 +122,16 @@ export function CategoryPage({
           reviewCount: offering.review_count,
         });
       });
+    });
+
+    // 各コマの中は評価が高い順（同点なら評価件数が多い順、未評価は最後）に並べる
+    const ratingOf = (course: CourseCard) =>
+      course.ratingCount > 0 ? course.ratingAverage ?? -1 : -1;
+    slots.forEach((slot) => {
+      slot.courses.sort(
+        (a: CourseCard, b: CourseCard) =>
+          ratingOf(b) - ratingOf(a) || b.ratingCount - a.ratingCount
+      );
     });
 
     return slots;
