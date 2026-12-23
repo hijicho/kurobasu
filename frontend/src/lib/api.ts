@@ -248,6 +248,42 @@ export async function deleteOfferingRating(
   });
 }
 
+export interface OfferingTagCount {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface OfferingTagsResponse {
+  offering_id: number;
+  // 定義済みの全タグ。定義順（0件も含む）。件数順の並べ替えは表示側で行う
+  tags: OfferingTagCount[];
+  // 自分が付けているタグの key
+  your_tags: string[];
+}
+
+export async function getOfferingTags(
+  offeringId: number,
+  idToken?: string | null
+): Promise<OfferingTagsResponse> {
+  return fetchApi<OfferingTagsResponse>(`/offerings/${offeringId}/tags`, {
+    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
+  });
+}
+
+// 自分のタグを tagKeys でまるごと置き換える（空配列なら全部外す）
+export async function updateOfferingTags(
+  offeringId: number,
+  tagKeys: string[],
+  idToken?: string | null
+): Promise<OfferingTagsResponse> {
+  return fetchApi<OfferingTagsResponse>(`/offerings/${offeringId}/tags`, {
+    method: 'PUT',
+    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
+    body: JSON.stringify({ tag_keys: tagKeys }),
+  });
+}
+
 export type ReviewType = 'pros' | 'cons' | 'others' | 'criteria' | 'test_bring_in';
 
 export interface ReviewsResponse {

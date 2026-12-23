@@ -222,6 +222,28 @@ type OfferingRatingResponse struct {
 	YourRating *int16 `json:"your_rating,omitempty"`
 }
 
+// OfferingTagCount is one tag and how many people attached it to an offering.
+type OfferingTagCount struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// OfferingTagsResponse (GET / PUT /api/v1/offerings/{id}/tags)
+// Tags: 定義済みの全タグ。定義順（0件も含む）。件数順の並べ替えは表示側で行う。
+// YourTags: 呼び出し元自身が付けているタグの key。
+type OfferingTagsResponse struct {
+	OfferingID int64              `json:"offering_id"`
+	Tags       []OfferingTagCount `json:"tags"`
+	YourTags   []string           `json:"your_tags"`
+}
+
+// UpdateOfferingTagsRequest (PUT /api/v1/offerings/{id}/tags)
+// 自分のタグを tag_keys でまるごと置き換える。空配列なら全部外す。
+type UpdateOfferingTagsRequest struct {
+	TagKeys []string `json:"tag_keys"`
+}
+
 // BootstrapUserRequest
 type BootstrapUserRequest struct {
 	DisplayName string `json:"display_name"`
