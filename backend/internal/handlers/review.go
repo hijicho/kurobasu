@@ -112,7 +112,8 @@ var validReviewTypes = map[string]models.UserReviewType{
 }
 
 // CreateReview - POST /api/v1/reviews
-// 1回の投稿で pros/cons/others のいずれか1行を作成する
+// 1回の投稿で口コミ1行と投稿者のおすすめ度（1〜5）をまとめて保存する。
+// どちらか片方だけの投稿は受け付けない。
 func CreateReview(w http.ResponseWriter, r *http.Request) {
 	var req dto.CreateReviewRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -130,10 +131,27 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 		errorResponse(w, http.StatusBadRequest, "comment is required")
 		return
 	}
+	if req.Score < 1 || req.Score > 5 {
+		errorResponse(w, http.StatusBadRequest, "score must be between 1 and 5")
+		return
+	}
 
 	var userID *int64
 	if user, ok := middleware.CurrentUser(r); ok {
 		userID = &user.UserID
+	}
+
+	var voterKey string
+	if userID == nil {
+		voterKey = voterKeyFromRequest(w, r)
+		// 投稿数の制限は、評価の件数が増える「その授業への初回投稿」だけに
+		// かける。2件目以降は自分の評価の上書きなので、口コミを続けて書く人を
+		// 止めない。
+		ratingRepo := &repository.OfferingRatingRepository{}
+		if _, err := ratingRepo.GetMyRating(req.OfferingID, nil, voterKey); err != nil && !allowRatingSubmission(clientIP(r)) {
+			errorResponse(w, http.StatusTooManyRequests, "評価の投稿が多すぎます。しばらくしてから再度お試しください。")
+			return
+		}
 	}
 
 	now := time.Now()
@@ -148,7 +166,8 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	revRepo := &repository.ReviewRepository{}
-	if err := revRepo.CreateReviews([]*models.UserReview{review}); err != nil {
+	summary, err := revRepo.CreateReviewWithRating(review, voterKey, req.Score)
+	if err != nil {
 		if errors.Is(err, repository.ErrOfferingNotFound) {
 			errorResponse(w, http.StatusNotFound, "Offering not found")
 			return
@@ -157,6 +176,9 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rating := ratingResponseFromSummary(req.OfferingID, summary)
+	rating.YourRating = &req.Score
+
 	// Return minimal created info (no user details)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -164,6 +186,7 @@ func CreateReview(w http.ResponseWriter, r *http.Request) {
 		"review_id": review.UserReviewID,
 		"type":      string(review.Type),
 		"status":    string(models.UserReviewStatusPending),
+		"rating":    rating,
 	}})
 }
 

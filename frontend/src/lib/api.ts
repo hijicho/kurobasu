@@ -226,18 +226,6 @@ export interface OfferingRatingResponse {
   your_rating?: number;
 }
 
-export async function createOfferingRating(
-  offeringId: number,
-  score: number,
-  idToken?: string | null
-): Promise<OfferingRatingResponse> {
-  return fetchApi<OfferingRatingResponse>(`/offerings/${offeringId}/ratings`, {
-    method: 'POST',
-    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
-    body: JSON.stringify({ score }),
-  });
-}
-
 export async function deleteOfferingRating(
   offeringId: number,
   idToken?: string | null
@@ -267,20 +255,23 @@ export interface CreateReviewResponse {
   review_id: number;
   type: ReviewType;
   status: string;
+  rating: OfferingRatingResponse;
 }
 
+// 口コミとおすすめ度（1〜5）は両方必須で、まとめて保存される
 export async function createReview(
   idToken: string | null | undefined,
   offeringId: number,
-  review: { type: ReviewType; comment: string }
+  review: { type: ReviewType; comment: string; score: number }
 ): Promise<CreateReviewResponse> {
   return fetchApi<CreateReviewResponse>('/reviews', {
     method: 'POST',
-    headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+    headers: { ...voterKeyHeaders(), ...authHeaders(idToken) },
     body: JSON.stringify({
       offering_id: offeringId,
       type: review.type,
       comment: review.comment,
+      score: review.score,
     }),
   });
 }

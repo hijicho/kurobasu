@@ -169,15 +169,16 @@ curl -H "Authorization: Bearer <Supabase access token>" http://localhost:8080/ap
 # 授業の評価一覧
 curl http://localhost:8080/api/v1/offerings/1/reviews
 
-# 評価を作成
+# 口コミとおすすめ度（score: 1〜5）をセットで投稿（両方必須。未ログインでも可）
+# type: pros / cons / others / criteria / test_bring_in
 curl -X POST http://localhost:8080/api/v1/reviews \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <Supabase access token>" \
   -d '{
     "offering_id": 1,
-    "pros": "説明がわかりやすかったです。",
-    "cons": "課題量はやや多めでした。",
-    "others": "初学者にもおすすめです。"
+    "type": "pros",
+    "comment": "説明がわかりやすかったです。",
+    "score": 4
   }'
 ```
 

@@ -36,11 +36,9 @@ func SetupRoutes() http.Handler {
 	// GET /api/v1/offerings/{id}
 	// 効果：特定の開講情報を詳詳情報 (会議、講师など) 付きで一件取得
 	mux.HandleFunc("/api/v1/offerings/{id}", middleware.OptionalAuth(methodHandler(http.MethodGet, handlers.GetOffering)))
-	// POST /api/v1/offerings/{id}/ratings
-	// 効果：特定の開講におすすめ度（1〜5）を投稿。未ログインでも投稿でき、ログイン済みならユーザーに紐づく
 	// DELETE /api/v1/offerings/{id}/ratings
-	// 効果：呼び出し元自身の評価だけを削除
-	mux.HandleFunc("/api/v1/offerings/{id}/ratings", middleware.OptionalAuth(offeringRatingHandler()))
+	// 効果：呼び出し元自身の評価だけを削除（評価の投稿は口コミとセットで POST /api/v1/reviews から行う）
+	mux.HandleFunc("/api/v1/offerings/{id}/ratings", middleware.OptionalAuth(methodHandler(http.MethodDelete, handlers.DeleteOfferingRating)))
 	// GET /api/v1/offerings/{id}/reviews
 	// 効果：特定の開講に尊するして国を一覧取得
 	mux.HandleFunc("/api/v1/offerings/{id}/reviews", methodHandler(http.MethodGet, handlers.ListReviews))
@@ -52,7 +50,7 @@ func SetupRoutes() http.Handler {
 	// 講義詳詳情報 (Reviews) API
 	// =====================
 	// POST /api/v1/reviews
-	// 効果：新しい講義詳詳を作成。未ログインでも投稿でき、ログイン済みならユーザーに紐づく
+	// 効果：口コミとおすすめ度（1〜5）をセットで投稿（両方必須）。未ログインでも投稿でき、ログイン済みならユーザーに紐づく
 	mux.HandleFunc("/api/v1/reviews", middleware.OptionalAuth(methodHandler(http.MethodPost, handlers.CreateReview)))
 	// GET /api/v1/reviews/{id}
 	// (removed) 単一レビュー取得エンドポイントは廃止
@@ -160,19 +158,6 @@ func methodHandler(method string, handler http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		handler(w, r)
-	}
-}
-
-func offeringRatingHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPost:
-			handlers.CreateOfferingRating(w, r)
-		case http.MethodDelete:
-			handlers.DeleteOfferingRating(w, r)
-		default:
-			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		}
 	}
 }
 

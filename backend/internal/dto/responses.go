@@ -202,14 +202,12 @@ type TimetableItemResponse struct {
 // Request DTOs ================================
 
 // CreateReviewRequest は口コミ1件分の投稿リクエストです。
+// 口コミとおすすめ度（Score: 1〜5）は両方必須で、まとめて保存されます。
 type CreateReviewRequest struct {
 	OfferingID int64  `json:"offering_id"`
 	Type       string `json:"type"`
 	Comment    string `json:"comment"`
-}
-
-type CreateOfferingRatingRequest struct {
-	Score int16 `json:"score"`
+	Score      int16  `json:"score"`
 }
 
 type OfferingRatingResponse struct {

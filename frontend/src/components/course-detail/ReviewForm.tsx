@@ -1,10 +1,24 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Send } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { getApiErrorMessage } from '@/lib/api';
 
 export type ReviewCategory = 'pros' | 'cons' | 'others' | 'criteria' | 'test_bring_in';
 
 interface ReviewFormProps {
   onSubmit: (review: { type: ReviewCategory; comment: string }) => Promise<void> | void;
+  // おすすめ度（星）の入力欄。口コミとセットで投稿する
+  ratingSection: ReactNode;
+  hasScore: boolean;
   disabled?: boolean;
   disabledMessage?: string;
 }
@@ -25,16 +39,25 @@ const choicesByCategory: Partial<Record<ReviewCategory, string[]>> = {
   test_bring_in: TEST_BRING_IN_CHOICES,
 };
 
-export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: ReviewFormProps) {
+export function ReviewForm({
+  onSubmit,
+  ratingSection,
+  hasScore,
+  disabled = false,
+  disabledMessage,
+}: ReviewFormProps) {
   const [type, setType] = useState<ReviewCategory>('pros');
   const [comment, setComment] = useState('');
   const [selectedChoices, setSelectedChoices] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const choices = choicesByCategory[type];
   const value = choices ? selectedChoices.join('、') : comment;
+  // おすすめ度と口コミの両方がそろったときだけ投稿できる
+  const canSubmit = !disabled && !submitting && hasScore && value.trim() !== '';
 
   const handleCategoryChange = (next: ReviewCategory) => {
     setType(next);
@@ -48,9 +71,13 @@ export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: Revi
     );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (disabled || !value.trim()) return;
+    if (canSubmit) setConfirmOpen(true);
+  };
+
+  const handleConfirm = async () => {
+    if (!canSubmit) return;
 
     setSubmitting(true);
     setError(null);
@@ -60,8 +87,8 @@ export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: Revi
       setSelectedChoices([]);
       setSubmitted(true);
       setTimeout(() => setSubmitted(false), 3000);
-    } catch {
-      setError('投稿に失敗しました。入力内容と通信状況を確認してください。');
+    } catch (err) {
+      setError(getApiErrorMessage(err, '投稿に失敗しました。入力内容と通信状況を確認してください。'));
     } finally {
       setSubmitting(false);
     }
@@ -69,11 +96,11 @@ export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: Revi
 
   return (
     <div className="bg-white border border-gray-200 rounded-2xl p-4 md:p-6">
-      <h3 className="text-base md:text-lg mb-4">口コミを投稿する</h3>
+      <h3 className="text-base md:text-lg mb-4">おすすめ度と口コミを投稿する</h3>
 
       {submitted && (
         <div className="mb-4 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-700 text-sm">
-          投稿しました。管理者の承認後に掲載されます。
+          投稿しました。口コミは管理者の承認後に掲載されます。
         </div>
       )}
 
@@ -90,6 +117,8 @@ export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: Revi
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {ratingSection}
+
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {categoryOptions.map((option) => (
             <button
@@ -141,10 +170,11 @@ export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: Revi
           />
         )}
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <p className="text-xs md:text-sm text-gray-600">おすすめ度と口コミの両方を入力すると投稿できます。</p>
           <button
             type="submit"
-            disabled={disabled || submitting || !value.trim()}
+            disabled={!canSubmit}
             className="flex items-center gap-2 px-4 py-2 md:px-6 md:py-3 bg-[#2B4DCA] text-white rounded-xl text-sm md:text-base hover:bg-blue-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />
@@ -152,6 +182,28 @@ export function ReviewForm({ onSubmit, disabled = false, disabledMessage }: Revi
           </button>
         </div>
       </form>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent className="bg-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-black">おすすめ度と口コミを投稿しますか？</AlertDialogTitle>
+            <AlertDialogDescription className="text-gray-600">
+              皆様の評価の上で成り立っています。くれぐれも正当な評価をお願いいたします。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="border-gray-200 bg-white text-black hover:bg-gray-50">
+              キャンセル
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirm}
+              className="bg-[#2B4DCA] text-white hover:bg-[#243fa8] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              投稿する
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

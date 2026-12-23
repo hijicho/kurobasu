@@ -3,7 +3,6 @@ package repository
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/hageruto/kurobasu/config"
@@ -210,31 +209,20 @@ func (r *ReviewRepository) BulkInsertReviews(reviews []*models.UserReview) error
 	return config.DB.Create(&reviews).Error
 }
 
-// CreateReviews creates review rows atomically. All rows must reference the same offering.
-func (r *ReviewRepository) CreateReviews(reviews []*models.UserReview) error {
-	if len(reviews) == 0 {
-		return nil
-	}
-
-	// Ensure the referenced offering exists to avoid FK constraint errors
-	offeringID := reviews[0].OfferingID
-	var off models.Offering
-	if err := config.DB.First(&off, offeringID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("%w: %d", ErrOfferingNotFound, offeringID)
+// CreateReviewWithRating saves one review and the same person's rating in a
+// single transaction, so neither can be stored without the other. voterKey
+// identifies anonymous submitters (see OfferingRatingRepository.SaveRating).
+func (r *ReviewRepository) CreateReviewWithRating(review *models.UserReview, voterKey string, score int16) (OfferingRatingSummary, error) {
+	var summary OfferingRatingSummary
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		// Also verifies that the offering exists, before the review insert
+		// could hit the FK constraint.
+		var err error
+		summary, err = saveRatingTx(tx, review.OfferingID, review.UserID, voterKey, score)
+		if err != nil {
+			return err
 		}
-		return err
-	}
-
-	return config.DB.Transaction(func(tx *gorm.DB) error {
-		for _, review := range reviews {
-			if review.Status == "" {
-				review.Status = models.UserReviewStatusPending
-			}
-			if err := tx.Create(review).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return tx.Create(review).Error
 	})
+	return summary, err
 }

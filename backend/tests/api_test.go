@@ -298,6 +298,7 @@ func TestCreateReview(t *testing.T) {
 		OfferingID: 1,
 		Type:       "pros",
 		Comment:    "Well-structured lectures.",
+		Score:      4,
 	}
 
 	w := doRequest(t, "POST", "/api/v1/reviews", body)
@@ -306,6 +307,28 @@ func TestCreateReview(t *testing.T) {
 	if w.Code != http.StatusNotFound && w.Code != http.StatusCreated {
 		t.Errorf("Status code: got %d, want 404 or 201", w.Code)
 	}
+}
+
+// 口コミとおすすめ度は両方必須。片方だけの投稿は 400 になる
+func TestCreateReview_RequiresCommentAndScore(t *testing.T) {
+	cases := map[string]dto.CreateReviewRequest{
+		"score missing":      {OfferingID: 1, Type: "pros", Comment: "comment only"},
+		"score out of range": {OfferingID: 1, Type: "pros", Comment: "comment", Score: 6},
+		"comment missing":    {OfferingID: 1, Type: "pros", Score: 4},
+		"comment blank":      {OfferingID: 1, Type: "pros", Comment: "  ", Score: 4},
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := doRequest(t, "POST", "/api/v1/reviews", body)
+			assertStatusCode(t, w.Code, http.StatusBadRequest)
+		})
+	}
+}
+
+// おすすめ度だけを投稿する経路は無い
+func TestCreateRatingOnly_NotAllowed(t *testing.T) {
+	w := doRequest(t, "POST", "/api/v1/offerings/1/ratings", map[string]int{"score": 4})
+	assertStatusCode(t, w.Code, http.StatusMethodNotAllowed)
 }
 
 // TestGetReview removed: single-review endpoint deprecated

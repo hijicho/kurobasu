@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CheckCircle, XCircle, Info, Clock, ClipboardList, FileCheck2 } from 'lucide-react';
 import { User } from 'lucide-react';
-import { createReview, getReviews } from '@/lib/api';
-import { useAuth } from '@/lib/auth-context';
+import { getReviews } from '@/lib/api';
 import { ReviewItem } from './ReviewItem';
 import { ReviewForm, ReviewCategory } from './ReviewForm';
 
@@ -17,8 +16,12 @@ interface ReviewSectionsProps {
   cons: string[];
   others: string[];
   offeringId?: number;
-  // 「口コミを投稿する」フォームの直前に差し込む要素（おすすめ度の入力欄など）
-  ratingSection?: ReactNode;
+  // 口コミとおすすめ度をまとめて送信する
+  onSubmitReview: (review: { type: ReviewCategory; comment: string }) => Promise<void>;
+  // おすすめ度（星）が選択済みかどうか。未選択の間は投稿できない
+  hasScore: boolean;
+  // 投稿フォームの先頭に表示するおすすめ度の入力欄
+  ratingSection: ReactNode;
 }
 
 const CATEGORY_LABELS: Record<ReviewCategory, string> = {
@@ -52,8 +55,7 @@ function EvaluationTags({ values }: { values: string[] }) {
   );
 }
 
-export function ReviewSections({ pros, cons, others, offeringId, ratingSection }: ReviewSectionsProps) {
-  const { isAuthenticated, getIdToken } = useAuth();
+export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview, hasScore, ratingSection }: ReviewSectionsProps) {
   const [submitted, setSubmitted] = useState<SubmittedReview[]>([]);
   const [apiReviews, setApiReviews] = useState<ApiReviews | null>(null);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -98,13 +100,7 @@ export function ReviewSections({ pros, cons, others, offeringId, ratingSection }
   }, [offeringId]);
 
   const handleSubmit = async (review: { type: ReviewCategory; comment: string }) => {
-    if (!offeringId) {
-      throw new Error('review submission is not available');
-    }
-
-    const idToken = isAuthenticated ? await getIdToken() : null;
-
-    await createReview(idToken, offeringId, review);
+    await onSubmitReview(review);
     setSubmitted((prev) => [...prev, { ...review, approved: false }]);
   };
 
@@ -270,9 +266,13 @@ export function ReviewSections({ pros, cons, others, offeringId, ratingSection }
         </div>
       )}
 
-      {ratingSection}
-
-      <ReviewForm onSubmit={handleSubmit} disabled={formDisabled} disabledMessage={disabledMessage} />
+      <ReviewForm
+        onSubmit={handleSubmit}
+        ratingSection={ratingSection}
+        hasScore={hasScore}
+        disabled={formDisabled}
+        disabledMessage={disabledMessage}
+      />
     </div>
   );
 }
