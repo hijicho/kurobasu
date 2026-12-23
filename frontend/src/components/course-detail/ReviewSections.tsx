@@ -42,6 +42,19 @@ interface ApiReviews {
   test_bring_in: string[];
 }
 
+// 選択肢を見直す前の言葉を、いまの選択肢の言葉で表示する（保存データは変えない）
+const CRITERIA_DISPLAY_LABELS: Record<string, string> = {
+  期末テスト: 'テスト',
+  中間テスト: 'テスト',
+  期末レポート: 'レポート',
+  中間レポート: 'レポート',
+  出席点あり: '出席点',
+};
+
+function toDisplayCriteria(values: string[]) {
+  return Array.from(new Set(values.map((value) => CRITERIA_DISPLAY_LABELS[value] ?? value)));
+}
+
 function EvaluationTags({ values }: { values: string[] }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -109,7 +122,7 @@ export function ReviewSections({ pros, cons, others, offeringId, onSubmitReview,
   const displayPros = apiReviews?.pros ?? pros;
   const displayCons = apiReviews?.cons ?? cons;
   const displayOthers = apiReviews?.others ?? others;
-  const displayCriteria = apiReviews?.criteria ?? [];
+  const displayCriteria = toDisplayCriteria(apiReviews?.criteria ?? []);
   const displayTestBringIn = apiReviews?.test_bring_in ?? [];
   const pendingList = submitted.filter((r) => !r.approved);
   const approvedList = submitted.filter((r) => r.approved);

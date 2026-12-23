@@ -355,27 +355,24 @@ export function ApiCourseDetailPage({
                 hasScore={selectedScore !== null}
                 tagsData={tagsData}
                 ratingSection={
-                  <div>
-                    <p className="text-xs font-semibold text-[#2B4DCA]">去年この授業を受けた人へ</p>
-                    <p className="mb-2 text-sm font-medium text-gray-700">あなたのおすすめ度（必須）</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:min-h-10">
                     <OfferingRatingStars
-                      rating={offering.rating_average}
                       count={offering.rating_count}
-                      rank={offering.rating_rank}
+                      hideSummary
                       size="lg"
                       interactive
                       selectedScore={selectedScore}
                       disabled={savingRating}
                       onSelect={handlePickScore}
                     />
-                    <div className="mt-2 flex flex-wrap items-center gap-3 md:mt-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       {hasOwnRating && (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <button
                               type="button"
                               disabled={savingRating}
-                              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {savingRating ? '処理中…' : '取消する'}
                             </button>
