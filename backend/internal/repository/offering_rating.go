@@ -48,6 +48,29 @@ func (r *OfferingRatingRepository) GetSummariesByOfferingIDs(offeringIDs []int64
 	return result, nil
 }
 
+// GetRatedAveragesByTerm returns the average score of every offering in the
+// given academic year and term that has at least one rating. Used to rank
+// offerings relative to each other (see handlers/rating_rank.go).
+func (r *OfferingRatingRepository) GetRatedAveragesByTerm(academicYear int16, term string) ([]float64, error) {
+	var rows []struct {
+		AverageScore float64
+	}
+	if err := config.DB.
+		Table("offering_ratings AS r").
+		Select("AVG(r.score) AS average_score").
+		Joins("JOIN offerings AS o ON o.offering_id = r.offering_id").
+		Where("o.academic_year = ? AND o.term = ?", academicYear, term).
+		Group("r.offering_id").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	averages := make([]float64, len(rows))
+	for i, row := range rows {
+		averages[i] = row.AverageScore
+	}
+	return averages, nil
+}
+
 // SaveRating records a score for an offering. Logged-in submissions
 // (userID set) are deduped per (offering, user); anonymous submissions
 // (userID nil) are deduped per (offering, voterKey) instead, where voterKey
